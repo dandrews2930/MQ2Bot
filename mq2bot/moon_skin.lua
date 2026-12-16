@@ -139,6 +139,7 @@ local paths={
     Readiness={{8,1,14,4,13,11,8,15,3,11,2,4,8,1},{5,8,7,10,11,6}},
     Mobs={{8,0,8,5},{8,11,8,16},{0,8,5,8},{11,8,16,8}},
     Camp={{1,14,10,1},{6,1,15,14,1,14},{5,14,8,9,11,14}},
+    Radar={{8,8,14,2},{7,8,8,9,9,8}},
     Navigation={{5,11,7,7,11,5,9,9,5,11}},
     Looting={{1,7,2,3,14,3,15,7,15,14,1,14,1,7,15,7},{6,7,6,10,10,10,10,7},{5,3,5,7},{11,3,11,7}},
     Inventory={{3,15,2,7,4,4,12,4,14,7,13,15,3,15},{5,4,6,1,10,1,11,4},{5,14,5,9,11,9,11,14},{6,7,10,7}},
@@ -176,6 +177,7 @@ function D.icon(key,x,y,size,c)
         D.dl:AddCircle(ImVec2(l+s*a,t+s*b),s*r,col(c),18,1.2)
     end
     if key=='Mobs' then ring(8,8,5.5) D.dot(x,y,1.3,c)
+    elseif key=='Radar' then ring(8,8,7) ring(8,8,3.8) D.dot(x-2,y+4,1.4,c)
     elseif key=='Navigation' or key=='clock' then ring(8,8,7)
     elseif key=='Bots' then ring(6.5,5,3)
     elseif key=='pin' then ring(8,6,2)

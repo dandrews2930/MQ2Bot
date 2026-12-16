@@ -7,12 +7,19 @@ local M={}
 local page='Overview'
 local pages={
     {'Overview'}, {'Combat','Battle'}, {'Rotation'}, {'Readiness'}, {'Mobs'},
-    {'Camp','World'}, {'Navigation'}, {'Looting'}, {'Inventory'},
+    {'Camp','World'}, {'Radar'}, {'Navigation'}, {'Looting'}, {'Inventory'},
     {'Bots','Party'}, {'Buffs'}, {'Session','System'}, {'Settings'},
 }
 function M.reset()
     page='Overview'
     View.reset()
+end
+function M.openRadar(state,cfg)
+    if not M.supported() then
+        state.addLog('warn','Radar requires the ImGui drawing API.')
+        return
+    end
+    page,state.uiOpen,cfg.ui.classic='Radar',true,false
 end
 function M.supported()
     return I.GetWindowDrawList and I.GetFont and I.GetFontSize and I.GetTime
@@ -110,7 +117,7 @@ local function sidebar(cfg,narrow)
                 cut=cut+D.width(section:upper(),11)+14
             end
             D.lineTo(cut,top+15,x+w-15,top+15,D.line)
-            top=top+28
+            top=top+26
         end
         local click,over=D.hit('nav_'..label,x+8,top,w-16,32,narrow and label or nil)
         if click then page=label end
@@ -122,7 +129,7 @@ local function sidebar(cfg,narrow)
             D.text(x+45,top+16,label,on and D.gold or D.ink,14,w-64)
             if on then D.diamond(x+w-20,top+16,3.4,D.gold) end
         end
-        top=top+34
+        top=top+32
     end
     if D.hit('collapse',x+8,top+3,w-16,30,narrow and 'Expand sidebar' or 'Collapse sidebar') then
         cfg.ui.collapsed=not cfg.ui.collapsed
@@ -134,7 +141,11 @@ end
 local function panelTitle(state,cfg)
     local x,y,w=D.canvas()
     D.icon(page,x+13,y+17,22,D.gold)
-    D.text(x+37,y+17,page,D.ink,23,w-210)
+    D.text(x+37,y+17,page=='Radar' and 'Camp radar' or page,D.ink,23,w-210)
+    if page=='Radar' then
+        if button('Camp','Camp',x+w-93,y+1,93,false,'Open camp settings') then page='Camp' end
+        if button('Mobs','Mobs',x+w-191,y+1,90,false,'Open mob filters') then page='Mobs' end
+    end
     local note=({Combat=state.modules.combat.status,Navigation=state.modules.nav.status,Looting=state.modules.loot.status,
         Rotation=state.rotationStatus,Bots=state.groupStatus,Buffs=state.modules.buffs.status})[page]
     if note then D.text(x+w*.41,y+17,note,D.muted,13,w*.59,'right') end

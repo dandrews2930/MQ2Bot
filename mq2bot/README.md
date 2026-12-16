@@ -1,4 +1,4 @@
-# MQ2Bot 1.0.0
+# MQ2Bot 1.1.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -15,6 +15,16 @@ The new **Overview** displays your zone, camp radius, active time, vitals, targe
 - **HUD** opens a separate movable window with controls for the current character. Closing either window leaves the controller running. The sidebar automatically narrows when space is limited. Hover over an icon to see its name.
 
 The artwork is drawn in ImGui. The update includes everything it needs. Older clients without the drawing API can still use the classic interface.
+
+## Camp radar
+
+Click **Radar** in the landscape or the sidebar, open the **Radar** tab in Classic, or run `/mq2bot radar` to open Moonlit Keep directly. The radar works while the controller is idle or paused. It never targets, pulls, navigates or loots on its own.
+
+- **Orientation.** North is up. The mint arrow shows your location and facing. A gold diamond marks camp. The bright ring shows the camp radius, and the outer rim extends another 25%. The height limit is measured from camp. Without an active camp, the map follows you and uses the Combat search radius and height.
+- **Markers.** Red dots are ordinary NPCs, gold diamonds are named NPCs, green dots are listed for Hunt, gray crosses are ignored and blue squares are NPC corpses. A white ring marks your game target. The display uses MacroQuest's named flag. NPC markers do not guarantee that a mob is hostile or eligible for combat.
+- **Selection.** Click a marker or use the paged nearby list to pick overlapping spawns. Hunt, Ignore and Clear immediately save the same exact-name rules used by **Mobs**. They apply to every matching name. Selecting a marker leaves your current game target alone. Hunt still respects the camp, level and other filters.
+- **Estimated respawns.** Enter a duration in **Respawn (sec)** and click **Save settings**. The initial estimate is 400 seconds (6 minutes 40 seconds). Use your server's interval for this zone or enter 0 to turn estimates off. The countdown uses elapsed time since a confirmed combat kill or a matching NPC observed turning into a corpse while Radar is open. A disappearance alone does not count. These are estimates, and the server may choose a different time, spawn location or placeholder.
+- **Scope.** Timers are local to the current zone and instance and clear on zoning or reloading. The duration setting is saved per zone in your character profile. The map scans only while visible, up to 96 nearby NPCs and 40 NPC corpses per sweep. The nearby list shows a plus sign if that limit is reached. Uncheck **Movement trail** to hide your path. Disable animations in **Settings** to remove the sweep effect.
 
 ## One-click updates
 
@@ -208,6 +218,7 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot autobuild off` | Return to the manual list, leaving Enable rotation unchanged |
 | `/mq2bot bags` | Refresh the Inventory snapshot |
 | `/mq2bot hud` | Toggle the compact HUD |
+| `/mq2bot radar` | Open the Moonlit Keep camp radar |
 | `/mq2bot classic` | Open the original tabbed interface |
 | `/mq2bot moonlit` | Open the Moonlit Keep interface |
 | `/mq2bot resetstats` | Reset active totals and rates, keeping loot history |
@@ -225,6 +236,7 @@ See **Profiles and migration** above for settings locations. Importing a v0.2 sh
 | `init.lua`, `bot.lua`, `state.lua` | Command binding, 50 ms controller, module lifecycle and session state |
 | `ui.lua`, `panels.lua`, `config.lua` | Shared editors, classic interface and settings persistence |
 | `moon_shell.lua`, `moon_skin.lua`, `moon_keep.lua`, `moon_view.lua` | Moonlit Keep window, themes, landscape, live overview and HUD |
+| `radar.lua`, `moon_radar.lua` | Camp and character scans, map, mob rule controls and estimated respawn timers |
 | `update.lua`, `update_win.lua` | GitHub updates, asynchronous WinHTTP requests, file checks and backups |
 | `readiness.lua`, `emergency.lua` | Personal and party checks, meditation, pull limits and low HP actions |
 | `rotation.lua`, `combat_actions.lua` | Cycle and priority rotations, burn rules and validated requests |

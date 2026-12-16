@@ -139,9 +139,16 @@ local function plate(x,y,w,p,cfg,target,go)
     end
 end
 local function banner(x,y,w,h,state,cfg,p,go)
-    local click,over=D.hit('camp',x,y,w,h,'Open Camp')
+    local click,over=D.hit('camp',x,y,w-122,h,'Open Camp')
     if click then go('Camp') end
     if cfg.ui.landscape then Keep.draw(x,y,w,h) else D.box(x,y,w,h,D.rail) end
+    local bx,by=x+w-108,y+13
+    local radar,hover=D.hit('radar',bx,by,94,30,'Open the live camp radar')
+    if radar then go('Radar') end
+    D.box(bx,by,94,30,hover and D.sel or D.bg,5,220)
+    D.border(bx,by,94,30,hover and D.gold or D.rim,5)
+    D.icon('Radar',bx+18,by+15,17,D.gold)
+    D.text(bx+34,by+15,'Radar',D.ink,14,55)
     local camp=cfg.camp
     local active=camp.enabled and read(function() return Camp.check(cfg) end)
     local label=active and 'C A M P   A C T I V E' or (camp.enabled and 'C H E C K   C A M P' or 'F R E E   R O A M')

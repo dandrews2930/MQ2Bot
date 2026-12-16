@@ -1,6 +1,8 @@
-# MQ2Bot 1.0.0
+# MQ2Bot 1.1.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Camp radar** shows nearby NPCs and corpses, your heading, movement trail and camp radius. Click **Radar** on Overview or use `/mq2bot radar`. Select a marker or row to change its Hunt or Ignore rule. Set the estimated respawn interval for each zone to match your server.
 
 **Moonlit Keep** brings a live dashboard, a collapsible sidebar and four themes. Choose **Main** to watch your rotation or **Loot alt** to watch corpse collection. Both views keep the same automation settings. Use `/mq2bot classic` to return to the tabbed interface.
 

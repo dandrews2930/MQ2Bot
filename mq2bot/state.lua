@@ -19,6 +19,7 @@ function M.init(cfg)
     M.startedAt = 0
     M.lootBusy = false
     M.lootRecent = {}
+    M.radar,M.radarSeen,M.radarKey,M.radarRetry,M.radarDeaths=nil,nil,nil,nil,{}
     M.history, M.exportNotice = {}, nil
     M.bags, M.nextVitals = nil, 0
     M.lootRescan = false

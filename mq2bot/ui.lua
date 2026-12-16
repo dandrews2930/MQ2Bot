@@ -12,8 +12,10 @@ local Rules = require('loot_rules')
 local Panels = require('panels')
 local Update = require('update')
 local Moon = require('moon_shell')
+local RadarPanel = require('moon_radar')
 
 local M = {}
+M.openRadar=Moon.openRadar
 
 local VERSION = Update.version
 local editor = { name = '', search = '', recent = false }
@@ -28,6 +30,7 @@ function M.reset()
     editor={ name='', search='', recent=false }
     Panels.reset()
     Moon.reset()
+    RadarPanel.reset()
 end
 
 local function tloString(fn, fallback)
@@ -400,6 +403,7 @@ local function openDrop(name)
 end
 
 local sections={
+    Radar=RadarPanel.draw,
     Combat=drawCombatTab, Rotation=Panels.rotation, Readiness=Panels.readiness, Mobs=Panels.mobs,
     Camp=drawCampTab, Navigation=drawNavTab, Looting=drawLootTab, Inventory=Panels.inventory,
     Bots=Panels.bots, Buffs=Panels.buffs, Settings=drawSettingsTab,
@@ -451,6 +455,10 @@ function M.draw(state, cfg)
             end
             if imgui.BeginTabItem('Camp') then
                 drawCampTab(state, cfg)
+                imgui.EndTabItem()
+            end
+            if Moon.supported() and imgui.BeginTabItem('Radar') then
+                RadarPanel.classic(state,cfg)
                 imgui.EndTabItem()
             end
             if imgui.BeginTabItem('Navigation') then

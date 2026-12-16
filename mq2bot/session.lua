@@ -1,6 +1,7 @@
 -- Statistics cover active play since script load or the last manual reset.
 local mq = require('mq')
 local T = mq.TLO
+local Radar = require('radar')
 local M = {}
 
 function M.reset(state)
@@ -37,6 +38,7 @@ local function kill(state, id, entry)
     -- The chat event can precede the spawn's transition to a corpse.
     stats.counted[id] = {name=entry.name, untilMs=mq.gettime()+4000}
     stats.kills = stats.kills + 1
+    Radar.record(state,id,entry.name,entry.named,mq.gettime())
     if entry.named then stats.named = stats.named + 1 end
     state.addLog('info', 'Defeated ' .. entry.name)
 end

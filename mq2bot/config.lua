@@ -98,6 +98,7 @@ function M.defaults()
             landscape = true,
             focus = 'Auto',
         },
+        radar = {seconds={}, trail=true},
         debug = false,
     }
 end

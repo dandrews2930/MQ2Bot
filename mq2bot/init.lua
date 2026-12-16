@@ -16,6 +16,7 @@ local Bags = require('bags')
 local Buffs = require('upkeep')
 local Builder = require('rotation_builder')
 local Update = require('update')
+local Radar = require('radar')
 
 local cfg = Config.load()
 State.init(cfg)
@@ -66,6 +67,8 @@ local function handleCommand(...)
         Update.cancel(State)
     elseif sub == 'hud' then
         cfg.ui.hud = not cfg.ui.hud
+    elseif sub == 'radar' then
+        UI.openRadar(State,cfg)
     elseif sub == 'classic' or sub == 'moonlit' then
         cfg.ui.classic = sub == 'classic'
         State.uiOpen = true
@@ -120,7 +123,7 @@ local function handleCommand(...)
     elseif sub == '' then
         State.uiOpen = not State.uiOpen
     else
-        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
+        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|radar|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
     end
 end
 
@@ -161,5 +164,6 @@ while not State.terminate do
         break
     end
     Bot.tick(State, cfg)
+    Radar.tick(State,cfg)
     mq.delay(50)
 end
