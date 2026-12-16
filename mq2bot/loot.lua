@@ -1,0 +1,267 @@
+-- Nonblocking, combat-interruptible NPC corpse sweeps.
+local mq = require('mq')
+local Nav = require('nav')
+local Camp = require('camp')
+local Items = require('loot_items')
+local T = mq.TLO
+local M = { id = 'loot', label = 'Looting' }
+local RANGE = 12
+local RETRY_MS = 60000
+local run
+
+local function position(spawn)
+    local x, y, z = tonumber(spawn.X()), tonumber(spawn.Y()), tonumber(spawn.Z())
+    if x and y and z then return {x=x, y=y, z=z} end
+end
+
+local function distance(a, b)
+    if not a or not b then return math.huge end
+    return math.sqrt((a.x-b.x)^2 + (a.y-b.y)^2 + (a.z-b.z)^2)
+end
+
+local function targetId()
+    return tonumber(T.Target.ID()) or 0
+end
+
+local function ownWindow(job)
+    return job.requested and T.Window('LootWnd').Open()
+        and tonumber(T.Corpse.ID()) == job.id
+end
+
+local function release(job)
+    Nav.stopMovement('loot')
+    if not job then return end
+    if ownWindow(job) and not job.closing then
+        mq.cmd('/nomodkey /notify LootWnd LW_DoneButton leftmouseup')
+        job.closing = true
+    end
+    if job.targeted and targetId() == job.id and T.Target.Type() == 'Corpse' then
+        mq.cmd('/target clear')
+    end
+end
+
+local function interrupt(state)
+    state.transfer = false
+    release(run.job)
+    run.job, run.queue, run.origin = nil, nil, nil
+    run.nextScan = 0
+    state.lootBusy = false
+end
+
+local function finish(state, now, err)
+    state.transfer = false
+    local job = run.job
+    release(job)
+    run.visited[job.id] = err and now + RETRY_MS or math.huge
+    if err then state.addLog('warn', 'Skipping corpse ' .. job.id .. ' - ' .. err) end
+    run.job = nil
+    run.waitUntil = now + 250
+    state.modules.loot.status = err or 'Checking remaining corpses'
+end
+
+-- Capture IDs, never the dynamic Nth-nearest query. Keep the original
+-- center until the character moves independently or another fight ends.
+local function scan(cfg, now)
+    local here = position(T.Me)
+    if not here then return {} end
+    if distance(here, run.lastStop) > 5 then run.origin = here end
+    run.origin = run.origin or here
+    run.lastStop = here
+    local radius = cfg.loot.radius
+    local reach = math.ceil(radius + distance(here, run.origin))
+    local filter = ('npccorpse radius %d zradius %d'):format(reach, reach)
+    local count = tonumber(T.SpawnCount(filter)()) or 0
+    local ids, seen = {}, {}
+    for i = 1, count do
+        local spawn = T.NearestSpawn(i .. ',' .. filter)
+        local id = tonumber(spawn.ID()) or 0
+        if id > 0 and not seen[id] and distance(position(spawn), run.origin) <= radius
+                and Camp.contains(cfg, spawn) then
+            seen[id] = true
+            if (run.visited[id] or 0) <= now then ids[#ids+1] = id end
+        end
+    end
+    for id in pairs(run.visited) do
+        if not seen[id] and T.Spawn(id).Type() ~= 'Corpse' then run.visited[id] = nil end
+    end
+    return ids
+end
+
+local function walkToCorpse(state, cfg, job, now, dist)
+    if not job.moving then
+        local ok, err = Nav.moveToSpawn(job.id, 6, 'loot', false)
+        if not ok then return finish(state, now, err) end
+        job.moving = true
+        job.started, job.progress, job.lastPos = now, now, position(T.Me)
+    elseif now - job.started > 30000 or (now - job.started > 1000 and not Nav.isActive('loot')) then
+        return finish(state, now, 'Navigation did not reach corpse')
+    elseif distance(job.lastPos, position(T.Me)) >= 2 then
+        job.progress, job.lastPos = now, position(T.Me)
+    elseif now - job.progress >= (tonumber(cfg.nav.stuckTimeout) or 5) * 1000 then
+        return finish(state, now, 'Navigation stalled')
+    end
+    state.modules.loot.status = ('Moving to corpse %d (%.0f ft)'):format(job.id, dist)
+end
+
+local function step(state, cfg, now)
+    local job = run.job
+    local window = ownWindow(job)
+    if T.Window('LootWnd').Open() and not window then
+        if not job.requested or (tonumber(T.Corpse.ID()) or 0) > 0 or now >= job.deadline then
+            return finish(state, now, 'Another loot window is open')
+        end
+        return
+    end
+    if not job.pending and ((tonumber(T.Cursor.ID()) or 0) > 0 or T.Window('ConfirmationDialogBox').Open()) then
+        return finish(state, now, 'Cursor or dialog in use')
+    end
+    if cfg.camp.enabled and not job.pending and (not job.items or window)
+            and not Camp.contains(cfg, T.Spawn(job.id)) then
+        return finish(state, now, 'Outside camp')
+    end
+    if job.items then
+        local done, err = Items.tick(state, cfg.loot, job, now, window)
+        if done then finish(state, now, err) end
+        return
+    end
+    if job.requested then
+        if window then
+            job.items = true
+            job.readyAt, job.deadline = now + 350, now + 1600
+            state.modules.loot.status = 'Checking drops'
+        elseif now >= job.deadline then
+            finish(state, now, 'Loot window did not open')
+        end
+        return
+    end
+
+    -- Revalidate the ID against an NPC-only search before targeting/opening.
+    local corpse = T.Spawn('npccorpse id ' .. job.id)
+    if tonumber(corpse.ID()) ~= job.id or corpse.Type() ~= 'Corpse' then
+        return finish(state, now, 'Corpse no longer available')
+    end
+    job.name = job.name or corpse.CleanName()
+    if distance(position(corpse), run.origin) > cfg.loot.radius then
+        return finish(state, now, 'Outside loot radius')
+    end
+    local dist = tonumber(corpse.Distance3D()) or math.huge
+    if dist > RANGE and not cfg.nav.useWarp then
+        job.warpAt = nil
+        return walkToCorpse(state, cfg, job, now, dist)
+    end
+    if job.moving then
+        Nav.stopMovement('loot')
+        job.moving = false
+        job.deadline = now + 2000
+    end
+    -- Unlike /nav id, /warp target requires the client to finish selecting
+    -- this exact corpse. Confirm arrival separately before issuing /loot.
+    if not job.targeted then
+        job.targeted, job.deadline = true, now + 2000
+        if targetId() ~= job.id then mq.cmdf('/target id %d', job.id) end
+        state.modules.loot.status = 'Targeting corpse ' .. job.id
+    elseif targetId() ~= job.id or T.Target.Type() ~= 'Corpse' or T.Me.Moving() then
+        if now >= job.deadline then
+            finish(state, now, 'Could not target corpse or stop moving')
+        end
+    elseif dist > RANGE then
+        if not job.warpAt then
+            local ok, err = Nav.moveToSpawn(job.id, 6, 'loot', true)
+            if not ok then return finish(state, now, err) end
+            job.warpAt, job.deadline = now, now + 3000
+            state.modules.loot.status = 'Warping to corpse ' .. job.id
+        elseif now >= job.deadline then
+            finish(state, now, 'Warp did not reach corpse')
+        end
+    else
+        job.requested, job.deadline = true, now + 3500
+        mq.cmd('/loot')
+        state.modules.loot.status = 'Opening corpse ' .. job.id
+    end
+end
+
+function M.start(state)
+    run = { visited = {}, nextScan = 0, waitUntil = 0, zone = T.Zone.ID() }
+    state.lootBusy = false
+    state.modules.loot.status = 'Ready'
+end
+
+function M.tick(state, cfg)
+    local now = mq.gettime()
+    local status = state.modules.loot
+    local zone = T.Zone.ID()
+    if not zone or zone ~= run.zone then
+        interrupt(state)
+        M.start(state)
+        return
+    end
+    if not cfg.loot.lootCorpses then
+        interrupt(state)
+        status.status = 'Corpse looting off'
+        return
+    end
+
+    local fighting = T.Me.Combat() or T.Me.CombatState() == 'COMBAT'
+    local liveTarget = T.Target.Type() == 'NPC' and not T.Target.Dead()
+    local aggro = state.addCount > 0
+    if fighting or liveTarget or aggro then
+        interrupt(state)
+        -- While the last attack winds down, let combat switch attack off
+        -- without immediately pulling the next unrelated NPC.
+        state.lootBusy = not liveTarget and not aggro
+        run.waitUntil = now + 850
+        status.status = 'Waiting for combat to end'
+        return
+    end
+
+    if state.buffWork or state.maintenance or state.autoMem then
+        state.lootBusy = false
+        status.status = 'Waiting for preparation'
+        return
+    end
+    if Camp.returning() then
+        state.lootBusy = false
+        status.status = 'Waiting for camp return'
+        return
+    end
+    state.lootBusy = true
+    if now < run.waitUntil then
+        status.status = 'Waiting for area to settle'
+        return
+    end
+    if run.job then return step(state, cfg, now) end
+    if state.lootRescan then
+        run.visited, run.queue, run.nextScan = {}, nil, 0
+        state.lootRescan = false
+    end
+    if T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
+            or (tonumber(T.Cursor.ID()) or 0) > 0 or T.Me.Casting() then
+        status.status = 'Waiting for window, cursor or cast'
+        return
+    end
+    if T.Me.Moving() or Nav.inUse() then
+        status.status = 'Waiting for movement to stop'
+        return
+    end
+    if not run.queue and now >= run.nextScan then
+        run.queue = scan(cfg, now)
+    end
+    if run.queue then
+        local nextId = table.remove(run.queue, 1)
+        if nextId then
+            run.job = {id = nextId}
+            return step(state, cfg, now)
+        end
+        run.lastStop = position(T.Me)
+        run.queue, run.nextScan = nil, now + 1500
+    end
+    state.lootBusy = false
+    status.status = 'No pending corpses'
+end
+
+function M.stop(state)
+    if run then interrupt(state) end
+    state.modules.loot.status = 'Idle'
+end
+
+return M

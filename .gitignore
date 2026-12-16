@@ -1,0 +1,9 @@
+*.bak
+*.mq2bot-new
+.mq2bot-lock
+*.zip
+config/
+profiles/
+settings*.lua
+*.log
+*.csv

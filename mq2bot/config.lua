@@ -1,0 +1,186 @@
+-- config.lua
+-- Defaults and persistence for MQ2 Bot.
+-- Keep this bot's rules separate from other scripts in the shared MQ config dir.
+
+local mq = require('mq')
+
+local M = {}
+local legacy = 'mq2bot/settings.lua'
+
+-- Encode separators and punctuation to avoid path and name collisions.
+local function component(s)
+    return (s:lower():gsub('[^a-z0-9]',function(c) return ('_%02x'):format(c:byte()) end))
+end
+
+function M.identity()
+    local t=mq.TLO
+    if t.EverQuest.GameState()~='INGAME' or t.Me.Zoning() or (tonumber(t.Me.ID()) or 0)<=0 then return end
+    local server, name, class=t.EverQuest.Server(), t.Me.Name(), t.Me.Class.ShortName()
+    if not server or server=='' or not name or name=='' or not class or class==''
+        or server=='NULL' or name=='NULL' or class=='NULL' then return end
+    return component(server)..'-'..component(name)..'-'..component(class), name..' / '..class..' / '..server
+end
+
+local function filename(key)
+    return 'mq2bot/profiles/'..key..'.lua'
+end
+
+-- Preserve the user's per-server, per-character settings as the migration
+-- source. The first profile save creates a separate class-specific file.
+local function characterFile()
+    local key = mq.TLO.EverQuest.Server()..'_'..mq.TLO.Me.Name()
+    return 'mq2bot/settings_'..key:gsub('[^%w_%-]', '_')..'.lua'
+end
+
+function M.defaults()
+    return {
+        version = 3,
+        profile = M.identity(),
+        rest = {enabled=false, sit=true, hp=60, hpStop=95, mana=30, manaStop=85, endurance=20, enduranceStop=80},
+        ready = {enabled=false, healer='', mana=30, tank='', hp=65, roster=false, minimum=1},
+        emergency = {enabled=false, hp=25, cooldown=60, kind='Item', name='', pause=false},
+        rotation = {enabled=false, ranged=false, range=80, mode='Cycle', burn='Off', delay=750, entries={},
+            auto=false, fillEmpty=false, manaFloor=15, excluded={}},
+        mobs = {
+            rules = {}, listedOnly = false, namedOnly = false, preferNamed = false,
+            leveling = false, levelingBelow = 6,
+            minLevel = 0, maxLevel = 0, manageAdds = true, skipSeconds = 60,
+            noDamageSeconds = 45,
+        },
+        recovery = { acceptRez = true },
+        groups = { saved = {}, selected = '', maintain = false },
+        buffs = { enabled = false, spells = {}, book = {}, autoMem = true, swapGem = 0 },
+        camp = {
+            enabled = false,
+            saved = {},
+            radius = 100,
+            height = 50,
+        },
+        combat = {
+            enabled = false,
+            pullLimit = 0,
+            useBots = false,
+            assistName = '',
+            autoTarget = true,
+            targetRadius = 100,
+            targetZRadius = 50,
+            meleeRange = 15,
+            useAbilities = false,
+            burn = false,
+        },
+        nav = {
+            enabled = false,
+            useWarp = false,
+            followDistance = 20,
+            waypointFile = '',
+            stuckTimeout = 5,
+        },
+        loot = {
+            enabled = false,
+            lootCorpses = true,
+            radius = 100,
+            listedOnly = false,
+            rules = {},
+            lootNoDrop = false,
+            pauseLow = false,
+            reserve = 0,
+            minValue = 0,
+            filter = '',
+        },
+        ui = {
+            openOnStart = true,
+            hud = false,
+        },
+        debug = false,
+    }
+end
+
+-- Fill missing keys in dst from src, while letting saved values win.
+local function merge(dst, src)
+    for k, v in pairs(src) do
+        if type(v) == 'table' and type(dst[k]) == 'table' then
+            merge(dst[k], v)
+        else
+            dst[k] = v
+        end
+    end
+end
+
+function M.settingsPath(cfg)
+    local key=cfg and cfg.profile or M.identity()
+    return key and ((mq.configDir or '.') .. '/' .. filename(key)) or 'Waiting for character'
+end
+
+local function read(path)
+    local chunk = loadfile(path)
+    if chunk then
+        setfenv(chunk, {})
+        local ok, data = pcall(chunk)
+        if ok and type(data) == 'table' then return data end
+    end
+end
+
+function M.load()
+    local cfg = M.defaults()
+    local key=cfg.profile
+    if not key then return cfg end
+    local saved = read(M.settingsPath(cfg))
+    if saved and saved.profile~=key then saved=nil end
+    local importing=not saved
+    if importing then
+        saved=read((mq.configDir or '.')..'/'..characterFile())
+            or read((mq.configDir or '.')..'/'..legacy)
+    end
+    if not saved then
+        local old = read((mq.configDir or '.') .. '/settings.lua')
+        if old and old.version == 1 and old.combat and old.nav and old.loot and old.ui then
+            saved = old
+        end
+    end
+    if saved then
+        merge(cfg, saved)
+        -- An enabled stub in v0.2 never actually took items. Require fresh opt-in.
+        if saved.version == 1 then cfg.loot.enabled = false end
+        cfg.version, cfg.profile = 3, key
+        if importing then
+            local owner=mq.TLO.EverQuest.Server()..'/'..mq.TLO.Me.Name()
+            for k,g in pairs(cfg.groups.saved) do
+                if g.owner~=owner then cfg.groups.saved[k]=nil end
+            end
+            if not cfg.groups.saved[cfg.groups.selected] then cfg.groups.selected='' end
+            local p=cfg.camp.point
+            if p and (p.server~=mq.TLO.EverQuest.Server() or p.character~=mq.TLO.Me.Name()) then
+                cfg.camp.point,cfg.camp.enabled=nil,false
+            end
+        end
+    end
+    return cfg
+end
+
+function M.save(cfg)
+    if not cfg.profile or cfg.profile~=M.identity() then return false,'Wait for the active character profile.' end
+    cfg.revision = (cfg.revision or 0)+1
+    local ok, err = pcall(mq.pickle, filename(cfg.profile), cfg)
+    if not ok then
+        return false, tostring(err)
+    end
+    local saved=read(M.settingsPath(cfg))
+    if not saved or saved.profile~=cfg.profile or saved.revision~=cfg.revision then
+        return false, 'Cannot verify saved profile.'
+    end
+    return true
+end
+
+-- Replace the live config table in place so existing references stay valid.
+function M.reload(cfg)
+    local fresh = M.load()
+    for k in pairs(cfg) do
+        cfg[k] = nil
+    end
+    for k, v in pairs(fresh) do
+        cfg[k] = v
+    end
+    return cfg
+end
+
+return M

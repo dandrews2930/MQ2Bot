@@ -1,0 +1,233 @@
+# MQ2Bot 0.9.0
+
+MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
+
+**Updating an older copy without the button** — use `/mq2bot stop`, then `/lua stop mq2bot`. Copy the new `mq2bot` folder into `lua` and run `/lua run mq2bot`. Existing settings and rules carry over. Review **Mobs** and **Settings** before pressing **Start**. Recovery, group checks, emergency actions, the extra pull limit and rotations are off by default.
+
+## One-click updates
+
+Click **Update** beside the version, or use `/mq2bot update`. On Windows, MQ2Bot checks [dandrews2930/MQ2Bot](https://github.com/dandrews2930/MQ2Bot) for changes on `main`. It needs a writable script folder and an internet connection. No sign-in, Git installation or separate updater is needed. Only click Update if you trust the code published there.
+
+- When your files match GitHub, the header shows **Up to date** and the current session continues.
+- If files differ, MQ2Bot downloads them from one commit, checks the Git file hashes and parses the Lua. It waits for combat, movement, casting and pending loot transfers to finish. You can click **Cancel update** while it waits.
+- Before installing, it saves your applied settings and keeps a `.bak` copy of each replaced file. A successful install reloads the script automatically and leaves it idle. Press **Start** when ready. Reloading clears current session statistics and history. Export any history you want to keep first.
+- Local edits to published script files can be replaced. The updater leaves extra files and the separate `config/mq2bot` folder in place. It never uploads your files. If a download fails, the current script keeps running. If you see an error, check the message in the header or dashboard before retrying.
+
+When several clients share the same Lua folder, update on one client at a time. Other running clients need a script restart to load the changed files.
+
+## Get started
+
+1. Put the `mq2bot` directory directly under your MacroQuest `lua` folder. The entry point should be `lua/mq2bot/init.lua`.
+2. Load MQ2Lua. For movement, load MQ2Nav with a zone mesh or use `/plugin MQ2RWarp` for warp mode. Leave other automated looters off while MQ2Bot is looting. DroidLoot is not a dependency.
+3. Run `/lua run mq2bot`. Open **Looting**, turn on **Enable looting module** and leave **Loot NPC corpses after combat** checked.
+4. Set the **Corpse radius**. The default is 100 feet. The Navigation tab's waypoint toggle can stay off.
+5. Choose which items to take and click **Save settings**. Enable Combat separately if you want MQ2Bot to fight. Click **Start** when ready.
+
+For a first run, turn on **Only loot items marked Keep** with an empty list. The bot will inspect nearby corpses and leave their items. Open **Recent drops**, click **Keep** beside the items you want, save, then click **Rescan corpses** to revisit those still present. Opening a corpse can collect coins automatically, depending on your server. Item rules only apply to items.
+
+## Profiles and migration
+
+Open **Settings** to see the active server, character, class and file location. Each combination uses a separate file in `config/mq2bot/profiles/`. The script looks for a saved class profile first. On first use it checks your existing `config/mq2bot/settings_<Server>_<Character>.lua`, then the shared `config/mq2bot/settings.lua`, then the original v0.2 configuration. These earlier files remain untouched. A roster or camp belonging to another character is excluded during migration.
+
+Use **Save settings** to keep changes before switching characters. The new profile is written on save, including automatic saves from editing loot rules, rosters, named camps or buffs. Those saves also write other applied settings. Switching characters or class while the script is loaded clears the session and leaves the bot idle. Export history first if you need it.
+
+## Readiness
+
+On **Readiness**, enable only the checks you want. A hold prevents a new pull or assist. It can also cancel an approach that just became unsafe. The bot can finish its current engagement and defend against eligible attackers. See **Dashboard** or **Readiness** for the reason a pull is on hold.
+
+| Control | Behavior |
+| --- | --- |
+| Wait for recovery | Start a break at or below the low mark. Each resource that triggered a break must reach its own resume mark. Initial low and resume settings are HP 60/95, mana 30/85 and endurance 20/80. Zero disables a low mark. Classes without mana skip that check. |
+| Sit while recovering | While Combat is enabled, sit after looting and camp return when stationary, unmounted and out of combat. A new attacker interrupts meditation. The bot stands up after its own rest. |
+| Check party before pulling | Set the minimum live party size in zone, including yourself. Optionally require everyone on the roster selected under **Bots**. Turn on automatic refill separately to replace missing bots. |
+| Tank and healer | Enter first names or leave blank for the designated main tank (otherwise you) and the first available cleric, druid or shaman, including yourself. A required role with no usable reading holds pulls. Set its threshold to zero to disable it, especially when solo. |
+| Hostile limit | At or above this many hostile extended targets, hold new pulls and assists. Zero disables this extra check. Add priority can still cause the bot to defend sooner. The count cannot prevent additional mobs from joining a fight. |
+
+### Emergency response
+
+Choose a low HP threshold and one response. **Pause** stops automation immediately. For an **Item**, **AA**, **Disc** or **Self spell**, enter the exact in-game name of an action you own. A self spell must be beneficial and memorized. Select a self-use action that works without changing your target. The bot checks for a free cursor, no blocking dialog and action readiness. A request can repeat after the retry delay while HP stays low. Potions are consumed when used.
+
+For escapes, enable **Pause after requesting action** to prevent a new pull or camp return. The pause begins when the command is sent. Check the result in game before resuming. Set the emergency threshold lower than your usual recovery threshold.
+
+## Automatic rotations
+
+1. Open **Rotation** and check **Auto-build from character**. You can preview the list with the bot stopped. The scan takes a few seconds.
+2. Review the actions and their conditions. Uncheck any action you want to exclude. Open **Spellbook suggestions** to see known spells you could memorize, including upgrades. **Skip** excludes a suggestion by name. **Reset exclusions** clears all exclusions for the profile.
+3. Leave **Fill empty gems** off to manage your own spell bar. If you enable it, a running bot with Combat and rotation enabled can memorize suggestions between fights. It leaves occupied gems, bound buff gems and the active buff swap slot alone. Upgrades for a memorized spell are suggestions only.
+4. Check **Enable rotation** and enable **Combat**. Select **Casting range, no melee** if you want to fight at range and set a distance within spell range. Check **Burns**, **Order** and **Spell mana minimum**. Click **Save settings** and **Start** when ready.
+
+The builder uses your class and level, memorized gems, spellbook, trained skills, learned disciplines and purchased active AAs. It understands all 16 classes and reads extra class abbreviations when the inventory window exposes them. It prefers higher usable ranks and avoids repeating a discipline timer. Cooldowns affect when the bot can use an action. They do not remove learned actions from the list.
+
+The builder favors lifetaps for shadow knights and damage over time for necromancers. It limits repeated slows and damage-over-time casts to once per target. It reserves defensive actions for low HP and follows your **Burns** setting for major cooldowns. The default mana minimum is 15% for offensive spells that cost mana. The builder skips area attacks, travel and control effects such as fear, root and mesmerize.
+
+Skills and AAs come from supported names. If available, the builder reads extra AA names from `triune_data.lua` under the MQ config or Lua directory. Triune does not have to be running. Server-specific abilities and effects that MQ2Bot cannot classify may be missing. Use the manual editor for those.
+
+The list refreshes when your level or spell bar changes and about every two minutes outside combat. Click **Rescan character** after training or buying an AA for an immediate scan. Settings and exclusions are saved per profile. The generated list is rebuilt in memory.
+
+Your manual list stays separate. **Append enabled actions to manual list** copies new actions up to the 50-row limit and skips duplicates. Turn off **Auto-build from character** to edit or run the manual list. Both modes use the same order, range, delay and burn settings.
+
+## Manual rotation editor
+
+1. Enable **Combat**. Open **Rotation**, leave **Auto-build from character** unchecked and choose **New action**.
+2. Pick **Spell** and a memorized gem, or select **Skill**, **Disc**, **AA** or **Item** and type the exact in-game name. The editor accepts names directly. Leave out slash commands. Each spell stores the gem and name so swapping gems cannot cast the wrong spell.
+3. Choose **Always**, **Named** or **Burn** for that row. Set the enemy HP range, your maximum HP, minimum mana, minimum endurance and minimum number of hostiles. Set a cooldown or choose **Once per target** for openers and long effects. Click **Add action**.
+4. Use **Edit**, **Up**, **Down** or **Delete** to adjust the order. The checkbox in each row enables or disables it. Click **Apply changes** to commit an edit. A rotation can contain up to 50 rows.
+5. Select **Cycle** to continue through the list after each request, or **Priority** to start at the top each time. Both skip unavailable actions. In priority mode, give repeatable actions a cooldown so lower rows get a turn. The action delay starts at 750 ms.
+6. **Burns** starts off. **Named** allows Burn rows on named NPCs only. **All** allows them against any eligible NPC. A row marked **Named** always requires a named NPC, independently of the burn switch.
+7. Optionally select **Casting range, no melee** and set the engagement distance within the range of your spells. MQ2Nav approaches to that distance. MQ2RWarp still goes to the target. Leaving this option unchecked combines the rotation with regular melee. Enable the rotation, click **Save settings** and start when ready.
+
+For example, put a debuff first with **Once per target**, then a damage spell with **Mana min** set to 35, then a named-only AA. To make the AA fire first on named mobs, move it to the top and choose **Priority**.
+
+Rotation spells support offensive, beneficial self and group casts. The rotation keeps the NPC targeted. Use **Buffs** for self-targeting single buffs between fights. An area spell can hit nearby unselected mobs. The editor checks gem identity, readiness, resources and offensive spell range and line of sight. **Last check** shows why an action was skipped. Timers and single-use limits start when a command is requested, even if it fizzles or the server rejects it. Emergency actions take precedence. With verbose logging on, the dashboard records each requested action.
+
+## Mobs and adds
+
+In **Mobs**, select an NPC, click **Use target**, then choose **Hunt** or **Ignore**. You can also type an exact name. Names are case-insensitive. To restrict pulls to your Hunt entries, enable **Hunt only listed mobs**. An empty list with that option enabled prevents engagement. Click **Save settings** to keep the rules.
+
+- **Leveling mode** follows your level and skips NPCs more than the chosen number of levels below you. The default difference is six. The fixed level limits still apply.
+- Set either level limit to zero to disable it. **Named only** requires a named NPC. **Prefer named mobs** prioritizes named NPCs among eligible fresh pulls. Otherwise the nearest eligible candidate wins.
+- Ignore, level, named-only, list and camp restrictions apply even to assisted targets, selected NPCs and attackers. A Hunt rule still has to pass the other checks.
+- **Prioritize attackers before new pulls** starts enabled. With auto-target on and the assist name blank, the bot finishes a fight already in melee range, then handles eligible attackers from the extended target list. An incoming attacker can interrupt an approach, looting or a camp return. Excluded attackers hold new pulls. Check extended targets if the bot keeps waiting.
+- A stalled approach stops after the **No movement** interval, initially 5 seconds. The timer resets when the distance to the mob improves by more than two feet. Long detours may need a higher setting. A failed warp has a three-second arrival check.
+- **No HP progress** initially skips an engaged NPC after 45 seconds without a new low HP percentage. Set it to zero for fights with long immunity phases. A temporary skip lasts 60 seconds by default and applies to that spawn. Click **Clear temporary skips** to retry sooner.
+
+## Death and resurrection
+
+Death during a run pauses hunting, stops MQ2Bot movement and melee, and cancels pending bot orders and roster work. **Settings → Accept incoming resurrection after death** starts enabled. For up to 30 minutes following that death, MQ2Bot checks for recognized English resurrection offers for the same character and server. It can select the resurrection row after accepting an offer. It leaves bind, sacrifice, corpse return without resurrection, and unrelated prompts alone. A custom UI or other language may require a manual click. Use one resurrection handler at a time.
+
+**You stay paused after resurrection.** The script does not return to camp on its own after death. Click **Resume** when ready. If you are in another zone or instance, the saved camp check still applies. **Stop** cancels automatic acceptance. Pausing manually does not arm the resurrection handler.
+
+## Camp
+
+To keep multiple locations, click **Set Camp Here**, set the radius and height, enter a name and choose **Save active camp**. This stores the current marker and both limits. Confirm an update to reuse a name. The list shows this zone and instance only. **Use** selects the location and pauses an active run so you can review it before resuming. **Remove** deletes a saved entry and leaves your current marker in place. **Clear Camp** clears the active marker while preserving the saved list.
+
+Camp mode is optional and starts off. To hunt around a fixed spot, stand there and open **Camp**. Click **Set Camp Here**, choose **Camp radius** and **Max height difference**, then enable **Combat** and **Auto-target nearby enemies**. If you set an assist name, the bot tries that first. With auto-target enabled, an unanswered assist falls back to a local search. Clear the name to hunt directly. Click **Save settings** to remember the camp and **Start** to begin.
+
+The default hunting area extends 100 feet horizontally and 50 feet above or below the saved position. Both limits stay fixed as you move. Camp limits replace the normal target search distances and apply to assisted targets, manual selections and attackers. If a mob leaves the area, MQ2Bot stops its chase, melee and pending bot orders. The limits apply to targets and corpses, not every step of a navigation path. EQEmu bots may continue an earlier order independently.
+
+After each fight, the bot checks for loot if enabled. Corpses must be inside both the camp boundary and the normal loot search area. The character then returns within five feet of the saved position using the selected movement mode. The bot waits and checks for respawns automatically. An attacker inside the area can interrupt the return. If a return stalls, the bot holds new pulls. Pause and resume to retry after resolving the issue.
+
+The saved point includes the character, server, zone and instance. A mismatch blocks startup or pauses an active bot. **Set Camp Here** replaces the saved point in memory. Uncheck **Use camp** to resume normal targeting without forgetting the point. **Clear Camp** removes the point and pauses a running camp. Save again to persist changes.
+
+## Movement and bot toggles
+
+The movement and bot switches appear above the tabs and start off. They work independently. Select **Settings → Save settings** or use `/mq2bot save` to keep your choices across restarts.
+
+**Use MQ2RWarp** changes movement for both the combat and looting modules, even if the waypoint module is off. When a target is out of range, the script checks its ID and type, sends `/warp target` once and checks the distance again before attacking or looting. It requires the MQ2RWarp plugin. If the plugin is missing, the script warns you and stays in place. Nearby targets remain usable. Switch this off to use MQ2Nav. Switching modes cancels the script's own active route.
+
+**Use EQEmu bots** works with Combat enabled. When the character engages a living NPC in melee or casting range, MQ2Bot waits half a second after a warp or approach to let the server register your position. It sends `/say ^summon all`, waits half a second and sends `/say ^attack` if the same NPC is still engaged and in range. It sends one pair per engagement. Changing targets, pausing, stopping or turning the toggle off cancels the pending attack order. Orders already received by the server are unaffected. The commands follow the [EQEmu bot cheat sheet](https://docs.eqemu.dev/server/bots/bot-cheat-sheet/). Your server must support bots and these aliases.
+
+## Saved bot groups
+
+1. On **Bots**, enter a group name and one to five existing bot first names, separated by commas. **Capture party** copies non-mercenary party members. Remove any player names before saving.
+2. Click **Save group** to save the roster and current settings. Reusing a group name updates it for this character and server. MQ2Bot stores its own groups separately from EmuBot.
+3. Choose a roster and click **Spawn and invite**. This works even when the controller is idle. The bot waits for downtime, issues `/say ^spawn Name` for missing bots and uses `/invite Name` when each appears. It skips grouped members, respects the group size limit and moves on after 10 seconds waiting on spawn or 5 seconds waiting on an invite.
+4. For automatic refills, enable **Use EQEmu bots** and **Refill missing bots between fights**, then save. A running controller checks again a few seconds after a complete group, so a bot that dies is respawned at the next quiet moment between fights. An incomplete roster is retried after a minute. A bot that is still on the group list but no longer in the zone counts as missing. **Cancel job** stops the current attempt. Disable refill to prevent later retries.
+
+The roster shows presence, group status and available HP. Removing a saved group leaves the current party alone. The server must already have the bots you list. Group management does not create, kick or delete bots.
+
+## Buffs
+
+In **Buffs**, pick a spell from the **Spell** dropdown (it lists the beneficial self, single-target and group spells in your spellbook. Use the filter box to narrow it, and **Rescan book** after learning new spells) and click **Add buff**. Enter a **Buff name** only if the effect differs from the spell name. Turn on **Maintain buffs between fights**. The list saves automatically when you add or remove a buff.
+
+If a chosen spell is not memorized, the bot memorizes it into the **Swap gem** (the last gem unless you choose another) between fights, casts it, and then memorizes the spell that was there before. Several missing buffs share one swap, and the original spell comes back after the last one. It skips a buff when you lack the mana, when the spell is not in your spellbook, or when **Memorize missing spells** is off. If the bot is stopped or paused mid-swap it restores the original spell when it can. The **Bind to a memorized gem (advanced)** section keeps the older behavior. It always casts from that gem and never memorizes. Single-target buffs are cast on you, and maintenance checks your own effects only, so a group member missing a buff alone will not trigger a refresh.
+
+The spell and gem must still match. After changing spell sets, review **Check gem** entries. Casts wait for downtime, an empty target and a ready spell. An unsuccessful cast has a 30-second retry delay.
+
+## Inventory
+
+On **Inventory**, click **Refresh bags** to search a snapshot of loose items and bag contents. Rows show the bag and slot, quantity, lore and no-drop flags, base value and current loot rule. Use **Keep**, **Ignore** or **Clear** to change future loot decisions. The rule saves automatically. The script leaves carried items in place.
+
+Under **Settings**, optionally enable **Pause when free slots reach the reserve**. Zero waits for full bags. A reserve of two pauses with two slots left. The bot waits until fighting and pending transfers finish. Free some space, then click **Resume**. The pause applies across modules even if the looter is disabled.
+
+## Session and HUD
+
+**Session** tracks active time, kills, named kills, deaths, skipped mobs, XP and AA gains, hourly rates, net cash, verified transfers, item quantities and base value. Kills come from recently engaged NPCs observed dead or matching slain messages. Despawns without either signal can be missed. XP is in percentage points across levels. AA includes earned points and progress toward the next one. Net cash is the change in money carried while running. Base item value is an estimate, independent of cash.
+
+The latest 500 loot decisions are searchable by item, corpse or zone. Uncheck **Looted only** to see skips and their reasons. **Export history to CSV** saves all retained decisions, oldest first, to a timestamped `mq2bot-loot-*.csv` file in your MacroQuest config directory. Export before unloading the script to keep the history. Resetting totals leaves the history intact.
+
+Enable **Compact HUD** above the tabs or use `/mq2bot hud`. The HUD stays visible when the main window closes. It shows status, time, HP, mana, target, adds, free slots and session counts. Use **Main** to reopen the full window.
+
+## Item rules
+
+Type an exact name and click **Keep** or **Ignore**, or use the buttons next to a recent drop. Names are case-insensitive. Search narrows the displayed rows without affecting loot decisions. **Clear** removes a rule. Recent drops shows the latest result for each of up to 50 different items in this session.
+
+| Setting or rule | What the looter does |
+| --- | --- |
+| Ignore | Always leaves the item. |
+| Keep | Takes the item if it passes the no-drop, lore and space checks. Skips the price and name filters. |
+| Only loot items marked Keep | Leaves all unlisted items. |
+| Unlisted with that option off | Takes tradeable items by default. A minimum value in platinum and a literal name fragment can narrow the selection. Both filters must pass. The value is the base item value in copper divided by 1,000. |
+| No-drop items | Requires both **Allow no-drop items marked Keep** and an exact Keep rule. A confirmation must match the pending loot request. Unrecognized dialogs are left for manual review. |
+| Lore or full bags | Skips a duplicate lore ID in inventory or bank. Needs a free slot of sufficient size or enough existing stack space for the drop. |
+
+Loot rule changes save automatically. Click **Save settings** after changing other filters. Rescan to check previously visited corpses after changing rules or freeing space. The bot never issues a destroy command. The dashboard counts verified item transfers, including one count per stack.
+
+## Combat and movement
+
+- The bot can run looting by itself. It checks for NPC corpses when idle and holds new pulls and assists until the sweep finishes. A live NPC target, auto-attack, combat state or a hostile extended target interrupts looting. When combat ends, the bot waits briefly for the area to settle.
+- The search uses a three-dimensional radius around the character at the start of the sweep. The center stays fixed as the bot visits the corpses. Independent movement or another fight can reset the center. Player corpses are excluded.
+- The selected movement mode takes the character to distant corpses. MQ2Nav uses the stuck timeout on the Navigation tab. MQ2RWarp allows three seconds for arrival. A failed approach or locked corpse is skipped for 60 seconds. Completed corpses stay excluded until they disappear, a rescan, or a module restart.
+- The bot waits for a free cursor and closed loot window before starting. It checks the corpse ID, works through the slots in reverse order and verifies inventory changes. On interruption it stops its own movement and closes its own loot window. If a transfer was already in flight, check the cursor or any open confirmation before resuming.
+- Pausing stops bot-controlled movement and attacks. Resuming restarts enabled modules. Closing the GUI leaves the script running.
+
+## Commands
+
+| Command | Action |
+| --- | --- |
+| `/mq2bot` | Toggle the window |
+| `/mq2bot start` | Start enabled modules |
+| `/mq2bot pause` | Pause or resume |
+| `/mq2bot stop` | Stop all active modules |
+| `/mq2bot save` | Save settings and the item list |
+| `/mq2bot reload` | Reload saved settings, replacing unsaved edits |
+| `/mq2bot update` | Download changes from GitHub and reload MQ2Bot after installation |
+| `/mq2bot update cancel` | Cancel a download or pending installation |
+| `/mq2bot rescan` | Recheck corpses when safe |
+| `/mq2bot buffbook` | Rescan the spellbook for buff choices |
+| `/mq2bot autobuild on` | Select automatic mode, enable the rotation and rescan. Combat and Start remain separate. |
+| `/mq2bot autobuild scan` | Select automatic mode and rescan, leaving Enable rotation unchanged |
+| `/mq2bot autobuild off` | Return to the manual list, leaving Enable rotation unchanged |
+| `/mq2bot bags` | Refresh the Inventory snapshot |
+| `/mq2bot hud` | Toggle the compact HUD |
+| `/mq2bot resetstats` | Reset active totals and rates, keeping loot history |
+| `/mq2bot export` | Save retained loot history to a local CSV |
+| `/mq2bot camp` | Set camp at your current position and turn on camp mode |
+| `/mq2bot clearcamp` | Clear the camp and pause if actively camping |
+| `/lua stop mq2bot` | Unload the script after stopping the bot |
+
+See **Profiles and migration** above for settings locations. Importing a v0.2 shared file disables the former placeholder looting module until you enable it.
+
+## Project layout
+
+| File | Role |
+| --- | --- |
+| `init.lua`, `bot.lua`, `state.lua` | Command binding, 50 ms controller, module lifecycle and session state |
+| `ui.lua`, `panels.lua`, `config.lua` | ImGui tabs, HUD and settings persistence |
+| `update.lua`, `update_win.lua` | GitHub updates, asynchronous WinHTTP requests, file checks and backups |
+| `readiness.lua`, `emergency.lua` | Personal and party checks, meditation, pull limits and low HP actions |
+| `rotation.lua`, `combat_actions.lua` | Cycle and priority rotations, burn rules and validated requests |
+| `rotation_builder.lua`, `rotation_rules.lua` | Character scans, class preferences, spell suggestions and optional empty gem filling |
+| `combat.lua`, `targets.lua` | Filtering, assists, adds, stuck detection, melee and bot orders |
+| `roster.lua`, `upkeep.lua` | Named groups, spawning, inviting and spell maintenance |
+| `recovery.lua`, `session.lua`, `bags.lua` | Death handling, statistics, CSV export and inventory snapshots |
+| `camp.lua` | Camp coordinates, area checks, respawn search and return to camp |
+| `nav.lua` | Shared MQ2Nav routes and MQ2RWarp target and location commands |
+| `loot.lua` | Radius search, travel, looting window and interruptions |
+| `loot_items.lua` | Slot inspection, inventory checks, confirmations and transfer verification |
+| `loot_rules.lua` | Keep and Ignore decisions and recent drop history |
+
+The waypoint travel module remains unfinished. Check your server's automation rules before use.
+
+## References
+
+- [MacroQuest Lua scripting documentation](https://docs.macroquest.org/lua/)
+- [MacroQuest Lua events and binds](https://docs.macroquest.org/lua/events-and-binds/)
+- [Persisting configuration with mq.pickle](https://docs.macroquest.org/lua/pickle/)
+- [MacroQuest spawn searching](https://docs.macroquest.org/lua/getSpawns/)
+- [MacroQuest spawn data type](https://docs.macroquest.org/reference/data-types/datatype-spawn/)
+- [MacroQuest ImGui Lua definitions](https://github.com/macroquest/mq-definitions/blob/master/imgui/imgui.lua)
+- [MacroQuest ImGui widget demo](https://github.com/macroquest/macroquest/blob/master/src/plugins/lua/lua/examples/imgui_demo/_demo_widgets.lua)
+- [MQ2Nav command reference](https://github-wiki-see.page/m/brainiac/MQ2Nav/wiki/Command-Reference)
+- [MQ2Nav navigate command](https://www.redguides.com/docs/projects/mq2nav/cmd-navigate/)
+- [MQ2Nav Navigation TLO](https://www.redguides.com/docs/projects/mq2nav/tlo-navigation/)

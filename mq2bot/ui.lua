@@ -1,0 +1,460 @@
+-- ui.lua
+-- ImGui window for MQ2 Bot. This file only renders and queues actions; it never
+-- calls mq.delay or runs automation work inside the render callback.
+
+local mq = require('mq')
+local imgui = require('ImGui')
+
+local Config = require('config')
+local Nav = require('nav')
+local Camp = require('camp')
+local Rules = require('loot_rules')
+local Panels = require('panels')
+local Update = require('update')
+
+local M = {}
+
+local VERSION = Update.version
+local editor = { name = '', search = '', recent = false }
+local MODULES = {
+    { id = 'combat', label = 'Combat' },
+    { id = 'nav', label = 'Navigation' },
+    { id = 'loot', label = 'Looting' },
+    { id = 'buffs', label = 'Buffs' },
+}
+
+function M.reset()
+    editor={ name='', search='', recent=false }
+    Panels.reset()
+end
+
+local function tloString(fn, fallback)
+    local ok, value = pcall(fn)
+    if ok and value ~= nil then
+        local text = tostring(value)
+        if text ~= '' and text ~= 'NULL' then
+            return text
+        end
+    end
+    return fallback
+end
+
+local function tloNumber(fn, fallback)
+    local ok, value = pcall(fn)
+    if not ok or value == nil then
+        return fallback
+    end
+    local converted, number = pcall(tonumber, value)
+    if converted and number then
+        return number
+    end
+    return fallback
+end
+
+local function statusInfo(state)
+    if state.engaged and not state.paused then
+        return 'RUNNING', 0.45, 0.90, 0.50
+    elseif state.paused then
+        return 'PAUSED', 1.00, 0.80, 0.35
+    end
+    return 'IDLE', 0.65, 0.65, 0.65
+end
+
+local function drawCharacter()
+    local name = tloString(function() return mq.TLO.Me.Name() end, '')
+    if name == '' then
+        imgui.TextDisabled('Waiting for character...')
+        return
+    end
+
+    local level = tloNumber(function() return mq.TLO.Me.Level() end, 0)
+    local class = tloString(function() return mq.TLO.Me.Class.ShortName() end, '')
+    imgui.Text('%s  |  Level %d %s', name, level, class)
+
+    local hp = tloNumber(function() return mq.TLO.Me.PctHPs() end, 0)
+    local mana = tloNumber(function() return mq.TLO.Me.PctMana() end, 0)
+    local endurance = tloNumber(function() return mq.TLO.Me.PctEndurance() end, 0)
+    imgui.ProgressBar(hp / 100, ImVec2(260, 0), string.format('HP  %d%%', hp))
+    imgui.ProgressBar(mana / 100, ImVec2(260, 0), string.format('Mana  %d%%', mana))
+    imgui.ProgressBar(endurance / 100, ImVec2(260, 0), string.format('Endurance  %d%%', endurance))
+end
+
+local function drawDashboard(state, cfg)
+    imgui.SeparatorText('Character')
+    drawCharacter()
+
+    imgui.SeparatorText('Modules')
+    for _, entry in ipairs(MODULES) do
+        local settings = cfg[entry.id]
+        local moduleState = state.modules[entry.id]
+        local enabled = settings and settings.enabled
+        imgui.Text('%s: %s', entry.label, enabled and 'On' or 'Off')
+        imgui.SameLine(150)
+        imgui.TextDisabled('%s', moduleState and moduleState.status or 'Idle')
+    end
+
+    imgui.SeparatorText('Session')
+    if state.hold then imgui.TextWrapped('New pulls on hold - %s',state.hold) end
+    imgui.Text('Kills: %d   Looted: %d   Deaths: %d',
+        state.stats.kills or 0, state.stats.loots or 0, state.stats.deaths or 0)
+    local seconds = math.floor(state.stats.elapsed / 1000)
+    imgui.Text('Active %02d:%02d:%02d   XP %+.2f%%   AA %+.2f   Cash %+.2f pp',
+        math.floor(seconds/3600),math.floor(seconds/60)%60,seconds%60,state.stats.xp,state.stats.aa,state.stats.cash/1000)
+    imgui.Text('Hostiles %d   Free slots %s', state.addCount,tostring(state.freeSlots or '-'))
+
+    imgui.SeparatorText('Recent activity')
+    if #state.log == 0 then
+        imgui.TextDisabled('No activity yet.')
+    else
+        local first = math.max(1, #state.log - 7)
+        for i = first, #state.log do
+            local entry = state.log[i]
+            local line = string.format('%s  %s', entry.time, entry.message)
+            if entry.level == 'error' then
+                imgui.TextColored(1.00, 0.45, 0.45, 1.00, '%s', line)
+            elseif entry.level == 'warn' then
+                imgui.TextColored(1.00, 0.80, 0.35, 1.00, '%s', line)
+            else
+                imgui.TextDisabled('%s', line)
+            end
+        end
+    end
+end
+
+local function drawCombatTab(state, cfg)
+    imgui.TextWrapped('Combat approaches the selected NPC and faces it. With auto-target enabled, an unanswered assist falls back to a nearby eligible NPC.')
+    imgui.Spacing()
+
+    cfg.combat.enabled = imgui.Checkbox('Enable combat module', cfg.combat.enabled)
+    cfg.combat.assistName = imgui.InputText('Assist / tank name', cfg.combat.assistName)
+    cfg.combat.autoTarget = imgui.Checkbox('Auto-target nearby enemies', cfg.combat.autoTarget)
+    if cfg.camp.enabled then
+        imgui.TextWrapped('Camp limits apply. Change the radius and height on the Camp tab.')
+    else
+        cfg.combat.targetRadius = imgui.SliderInt('Target search radius', cfg.combat.targetRadius, 20, 1000, '%d ft')
+        cfg.combat.targetZRadius = imgui.SliderInt('Target search Z radius', cfg.combat.targetZRadius, 10, 500, '%d ft')
+    end
+    cfg.combat.meleeRange = imgui.SliderInt('Melee range', cfg.combat.meleeRange, 5, 60, '%d ft')
+    imgui.TextWrapped('Configure combat actions, casting range and burns under Rotation. Change recovery and pull limits under Readiness.')
+    imgui.Text('Rotation - %s',cfg.rotation.enabled and state.rotationStatus or 'Off')
+
+    imgui.Spacing()
+    imgui.TextWrapped('EQEmu bots receive ^summon all in engagement range, with a half-second wait after travel. The bot sends ^attack half a second later for the same living NPC.')
+    imgui.Separator()
+    imgui.Text('Module status: %s', state.modules.combat.status)
+end
+
+local function drawCampTab(state, cfg)
+    local camp, point = cfg.camp, cfg.camp.point
+    imgui.TextWrapped('Stand where you want to wait between fights. Set Camp Here marks that spot and enables camp mode.')
+    imgui.Spacing()
+    if imgui.Button('Set Camp Here') then state.uiCommand = 'camp' end
+    if point then
+        imgui.SameLine()
+        if imgui.Button('Clear Camp') then state.uiCommand = 'clearcamp' end
+        imgui.SameLine()
+        camp.enabled = imgui.Checkbox('Use camp', camp.enabled)
+        imgui.TextWrapped('%s in %s (instance %d)', point.character, point.name, point.instance)
+        imgui.Text('Y %.1f   X %.1f   Z %.1f', point.y, point.x, point.z)
+    end
+    if camp.enabled then
+        local ok, err = Camp.check(cfg)
+        if ok then
+            imgui.Text('Distance from camp - %.1f ft', Camp.distance(cfg))
+        else
+            imgui.TextColored(1.00, 0.80, 0.35, 1.00, '%s', err)
+        end
+    end
+    imgui.SeparatorText('Hunting area')
+    camp.radius = imgui.SliderInt('Camp radius', camp.radius, 10, 500, '%d ft')
+    camp.height = imgui.SliderInt('Max height difference', camp.height, 1, 300, '%d ft')
+    imgui.TextWrapped('Both limits are measured from camp. Looting stays inside this area and also uses the corpse radius.')
+    cfg.combat.enabled = imgui.Checkbox('Enable combat module', cfg.combat.enabled)
+    cfg.combat.autoTarget = imgui.Checkbox('Auto-target nearby enemies', cfg.combat.autoTarget)
+    if cfg.combat.assistName ~= '' then
+        imgui.TextWrapped('Assisting %s. Clear the assist name under Combat to hunt automatically.', cfg.combat.assistName)
+    end
+    imgui.SeparatorText('Return after combat')
+    imgui.TextWrapped('After fighting and looting, %s returns you to camp. You wait there for in-range respawns.', cfg.nav.useWarp and 'MQ2RWarp' or 'MQ2Nav')
+    imgui.TextWrapped('Status - %s', state.modules.combat.status)
+    Panels.camps(state,cfg)
+    if imgui.Button('Save settings') then state.uiCommand, editor.notice = 'save', nil end
+    if state.saveNotice then imgui.TextWrapped('%s', state.saveNotice) end
+end
+
+local function drawNavTab(state, cfg)
+    local ready, reason = Nav.ready(cfg.nav.useWarp)
+    imgui.Text('Combat and loot movement - %s', cfg.nav.useWarp and 'MQ2RWarp' or 'MQ2Nav')
+    if not ready then imgui.TextWrapped('%s', reason) end
+    imgui.TextWrapped('Movement works with the waypoint module off. MQ2Nav needs a zone mesh. MQ2RWarp uses /warp target and checks arrival before combat or looting.')
+    imgui.Spacing()
+
+    cfg.nav.stuckTimeout = imgui.SliderInt('Nav stuck timeout', cfg.nav.stuckTimeout, 1, 30, '%d s')
+    imgui.SeparatorText('Waypoints (not implemented)')
+    cfg.nav.enabled = imgui.Checkbox('Enable waypoint module', cfg.nav.enabled)
+    cfg.nav.waypointFile = imgui.InputText('Waypoint file', cfg.nav.waypointFile)
+    cfg.nav.followDistance = imgui.SliderInt('Follow distance', cfg.nav.followDistance, 5, 100, '%d ft')
+
+    imgui.Separator()
+    imgui.Text('Module status: %s', state.modules.nav.status)
+end
+
+local function ruleButtons(state, loot, name, adding)
+    local changed, pressed = false, false
+    if imgui.SmallButton('Keep') then pressed, changed = true, Rules.set(loot, name, 'Keep') end
+    imgui.SameLine()
+    if imgui.SmallButton('Ignore') then pressed, changed = true, Rules.set(loot, name, 'Ignore') end
+    if not adding and Rules.action(loot, name) then
+        imgui.SameLine()
+        if imgui.SmallButton('Clear') then pressed, changed = true, Rules.set(loot, name, nil) end
+    end
+    if changed then
+        -- Every rule change is written to disk right away.
+        state.uiCommand = 'save'
+        editor.notice = (Rules.action(loot, name) or 'Cleared') .. ' - ' .. name .. ' (saved)'
+        if adding then editor.name, editor.search, editor.recent = '', '', false end
+    elseif pressed and adding then
+        -- Only complain when a button was actually clicked, not every frame.
+        editor.notice = 'Enter an exact item name first.'
+    end
+end
+
+local function drawRuleList(state, loot)
+    local rows = {}
+    for _, rule in pairs(loot.rules) do rows[#rows+1] = rule end
+    if imgui.RadioButton(('Rules (%d)'):format(#rows), not editor.recent) then editor.recent = false end
+    imgui.SameLine()
+    if imgui.RadioButton(('Recent drops (%d)'):format(#state.lootRecent), editor.recent) then
+        editor.recent = true
+    end
+    imgui.SameLine()
+    imgui.SetNextItemWidth(140)
+    editor.search = imgui.InputTextWithHint('##find_rule', 'Search items', editor.search)
+    if editor.recent then
+        rows = state.lootRecent
+    else
+        table.sort(rows, function(a, b) return a.name:lower() < b.name:lower() end)
+    end
+    local filter = Rules.trim(editor.search):lower()
+    local flags = ImGuiTableFlags.ScrollY + ImGuiTableFlags.RowBg
+    if imgui.BeginTable('loot_rules', 3, flags, ImVec2(0, 182)) then
+        imgui.TableSetupColumn('Item', ImGuiTableColumnFlags.WidthStretch)
+        imgui.TableSetupColumn('Rule', ImGuiTableColumnFlags.WidthFixed, 55)
+        imgui.TableSetupColumn('Set rule', ImGuiTableColumnFlags.WidthFixed, 160)
+        imgui.TableSetupScrollFreeze(0, 1)
+        imgui.TableHeadersRow()
+        for _, entry in ipairs(rows) do
+            if entry.name:lower():find(filter, 1, true) then
+                imgui.PushID(entry.name)
+                imgui.TableNextRow()
+                imgui.TableNextColumn()
+                imgui.TextWrapped('%s', entry.name)
+                if entry.result then imgui.TextDisabled('%s', entry.result) end
+                imgui.TableNextColumn()
+                local rule = Rules.action(loot, entry.name)
+                if rule == 'Keep' then
+                    imgui.TextColored(0.45, 0.90, 0.50, 1.00, 'Keep')
+                else
+                    imgui.TextDisabled('%s', rule or '-')
+                end
+                imgui.TableNextColumn()
+                ruleButtons(state, loot, entry.name, false)
+                imgui.PopID()
+            end
+        end
+        imgui.EndTable()
+    end
+end
+
+local function drawLootTab(state, cfg)
+    local loot = cfg.loot
+    loot.enabled = imgui.Checkbox('Enable looting module', loot.enabled)
+    imgui.SameLine()
+    loot.lootCorpses = imgui.Checkbox('Loot NPC corpses after combat', loot.lootCorpses)
+    loot.radius = imgui.SliderInt('Corpse radius', loot.radius, 10, 500, '%d ft')
+    imgui.TextWrapped('Status - %s', state.modules.loot.status)
+    loot.listedOnly = imgui.Checkbox('Only loot items marked Keep', loot.listedOnly)
+    loot.lootNoDrop = imgui.Checkbox('Allow no-drop items marked Keep', loot.lootNoDrop)
+    if not loot.listedOnly then
+        imgui.TextWrapped('Unlisted tradeable items are taken if they pass both filters.')
+        imgui.SetNextItemWidth(120)
+        local minValue = imgui.InputInt('Minimum pp', loot.minValue)
+        loot.minValue = math.max(0, minValue)
+        imgui.SameLine()
+        imgui.SetNextItemWidth(175)
+        loot.filter = imgui.InputText('Name contains', loot.filter)
+    end
+    imgui.SeparatorText('Item rules')
+    imgui.SetNextItemWidth(300)
+    editor.name = imgui.InputTextWithHint('##new_rule', 'Exact item name', editor.name)
+    imgui.SameLine()
+    ruleButtons(state, loot, editor.name, true)
+    drawRuleList(state, loot)
+    if imgui.Button('Save settings') then
+        state.uiCommand = 'save'
+        editor.notice = nil
+    end
+    imgui.SameLine()
+    if imgui.Button('Rescan corpses') then
+        state.lootRescan = true
+        editor.notice = 'Rescan requested for the next safe opportunity.'
+    end
+    imgui.SameLine()
+    imgui.TextDisabled('Looted this session - %d', state.stats.loots)
+    imgui.TextWrapped('%s', (state.saveFailed and state.saveNotice) or editor.notice or state.saveNotice
+        or 'Keep and Ignore use exact names. Rule changes save automatically.')
+end
+
+local function drawSettingsTab(state, cfg)
+    imgui.SeparatorText('Active profile')
+    local _,label=Config.identity()
+    imgui.TextWrapped('%s',label or 'Waiting for character')
+    imgui.TextWrapped('Save settings writes this character and class on this server. Save changes before switching characters.')
+    imgui.SeparatorText('Death and inventory')
+    imgui.TextWrapped('Death pauses hunting until you resume manually. Resurrection never starts a camp return.')
+    cfg.recovery.acceptRez = imgui.Checkbox('Accept incoming resurrection after death',cfg.recovery.acceptRez)
+    cfg.loot.pauseLow = imgui.Checkbox('Pause when free slots reach the reserve',cfg.loot.pauseLow)
+    cfg.loot.reserve = imgui.SliderInt('Reserve slots',cfg.loot.reserve,0,30,'%d')
+    imgui.TextWrapped('Zero pauses on full bags. The bot finishes combat and any pending transfer before pausing.')
+    imgui.SeparatorText('Window')
+    cfg.debug = imgui.Checkbox('Verbose debug logging', cfg.debug)
+    cfg.ui.openOnStart = imgui.Checkbox('Open window when the script starts', cfg.ui.openOnStart)
+
+    imgui.Spacing()
+    if imgui.Button('Save settings', ImVec2(130, 0)) then
+        state.uiCommand, editor.notice = 'save', nil
+    end
+    imgui.SameLine()
+    if imgui.Button('Reload saved', ImVec2(130, 0)) then
+        state.uiCommand, editor.notice = 'reload', nil
+    end
+
+    imgui.Spacing()
+    imgui.TextWrapped('Settings file: %s', Config.settingsPath(cfg))
+    if state.saveNotice then imgui.TextWrapped('%s', state.saveNotice) end
+
+    imgui.SeparatorText('About')
+    imgui.Text('MQ2 Bot v%s', VERSION)
+    imgui.TextWrapped('EQEmu combat, rotations, group support and post-combat looting with MQ2Nav or MQ2RWarp.')
+end
+
+local function drawHeader(state, cfg)
+    local label, r, g, b = statusInfo(state)
+    imgui.TextColored(0.55, 0.82, 1.00, 1.00, 'MQ2 Bot')
+    imgui.SameLine()
+    imgui.TextDisabled('v%s', VERSION)
+    imgui.SameLine()
+    imgui.TextColored(r, g, b, 1.00, '%s', label)
+    imgui.SameLine()
+    if Update.busy then
+        if imgui.Button('Cancel update') then state.uiCommand='cancelupdate' end
+    elseif imgui.Button('Update',ImVec2(90,0)) then
+        state.uiCommand='update'
+    end
+    if Update.status then imgui.TextWrapped('%s',Update.status) end
+
+    if state.engaged then
+        if imgui.Button(state.paused and 'Resume' or 'Pause', ImVec2(90, 0)) then
+            state.uiCommand = 'pause'
+        end
+        imgui.SameLine()
+        if imgui.Button('Stop', ImVec2(90, 0)) then
+            state.uiCommand = 'stop'
+        end
+    else
+        if imgui.Button('Start', ImVec2(90, 0)) then
+            state.uiCommand = 'start'
+        end
+    end
+    cfg.nav.useWarp = imgui.Checkbox('Use MQ2RWarp', cfg.nav.useWarp)
+    imgui.SameLine()
+    cfg.combat.useBots = imgui.Checkbox('Use EQEmu bots', cfg.combat.useBots)
+    imgui.SameLine()
+    cfg.ui.hud = imgui.Checkbox('Compact HUD',cfg.ui.hud)
+    if cfg.camp.enabled then
+        imgui.SameLine()
+        imgui.TextColored(0.55, 0.82, 1.00, 1.00, 'Camp %d ft', cfg.camp.radius)
+    end
+    if cfg.nav.useWarp and not Nav.isAvailable(true) then
+        imgui.TextColored(1.00, 0.80, 0.35, 1.00, 'Load MQ2RWarp with /plugin MQ2RWarp to enable warping.')
+    end
+    if state.pauseReason then imgui.TextWrapped('%s',state.pauseReason) end
+end
+
+function M.draw(state, cfg)
+    Panels.hud(state,cfg)
+    if not state.uiOpen then
+        return
+    end
+
+    imgui.SetNextWindowSize(ImVec2(720, 720), ImGuiCond.FirstUseEver)
+    local open, visible = imgui.Begin('MQ2 Bot', state.uiOpen)
+    if not open then
+        state.uiOpen = false
+    end
+
+    if visible then
+        drawHeader(state, cfg)
+        imgui.Separator()
+
+        if imgui.BeginTabBar('mq2bot_tabs', ImGuiTabBarFlags.FittingPolicyScroll) then
+            if imgui.BeginTabItem('Dashboard') then
+                drawDashboard(state, cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Combat') then
+                drawCombatTab(state, cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Rotation') then
+                Panels.rotation(state,cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Readiness') then
+                Panels.readiness(state,cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Mobs') then
+                Panels.mobs(state,cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Camp') then
+                drawCampTab(state, cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Navigation') then
+                drawNavTab(state, cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Looting') then
+                drawLootTab(state, cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Inventory') then
+                Panels.inventory(state,cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Bots') then
+                Panels.bots(state,cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Buffs') then
+                Panels.buffs(state,cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Session') then
+                Panels.session(state)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Settings') then
+                drawSettingsTab(state, cfg)
+                imgui.EndTabItem()
+            end
+            imgui.EndTabBar()
+        end
+    end
+
+    imgui.End()
+end
+
+return M
