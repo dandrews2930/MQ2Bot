@@ -188,7 +188,7 @@ function M.draw(s,cfg,ui)
     D.choose(cfg.ui)
     local g,c=s.gear,s.comparison
     local id=c and c.id or 0
-    if ui.id~=id or (id~=0 and not Items.sameCursor(ui.item,c.item)) then
+    if ui.id~=id or (id~=0 and not Items.sameStack(ui.item,c.item)) then
         ui.id,ui.item,ui.pick,ui.page,ui.bot=id,c and c.item,nil,1,nil
     end
     if g.job then

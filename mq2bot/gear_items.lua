@@ -60,6 +60,11 @@ end
 function M.sameCursor(a,b)
     return a and b and a.id==b.id and a.name==b.name and a.link==b.link and a.stack==b.stack
 end
+-- Looser than sameCursor: the link text can read differently between frames,
+-- which must not count as a new item when only drawing the window.
+function M.sameStack(a,b)
+    return a==b or (a and b and a.id==b.id and a.name==b.name and a.stack==b.stack) or false
+end
 function M.sameSlot(a,b)
     if not a or not b then return false end
     if a.empty or b.empty then return a.empty and b.empty end

@@ -174,11 +174,32 @@ function M.placement(state,cfg,name)
     end
 end
 M.slots=Items.slots
+-- Everything the ranking depends on, as one string. While it is unchanged the
+-- existing comparison is kept, so the window does not rebuild and reshuffle
+-- several times a second.
+local function signature(state,cfg,item)
+    local parts={item.id,item.name,item.stack}
+    local keys={}
+    for k in pairs(state.botCache) do keys[#keys+1]=k end
+    table.sort(keys)
+    for _,k in ipairs(keys) do
+        local b=state.botCache[k]
+        local group,source=M.placement(state,cfg,b.name)
+        parts[#parts+1]=table.concat({k,tostring(b.scanned),tostring(group),tostring(source)},':')
+    end
+    return table.concat(parts,'|')
+end
 function M.compare(state,cfg)
     local item=Items.cursor()
-    local result={id=item and item.id or 0,rows={},item=item}
+    local old=state.comparison
+    if not item then
+        if not old or old.id~=0 then state.comparison={id=0,rows={}} end
+        return
+    end
+    local sig=signature(state,cfg,item)
+    if old and old.id==item.id and old.sig==sig then return end
+    local result={id=item.id,rows={},item=item,sig=sig}
     state.comparison=result
-    if not item then return end
     result.name=item.name
     for _,b in pairs(state.botCache) do
         if Items.compatible(item,b) then
