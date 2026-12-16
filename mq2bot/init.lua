@@ -17,6 +17,8 @@ local Buffs = require('upkeep')
 local Builder = require('rotation_builder')
 local Update = require('update')
 local Radar = require('radar')
+local Keys = require('bot_keys')
+local Raid = require('raid_tools')
 
 local cfg = Config.load()
 State.init(cfg)
@@ -58,8 +60,10 @@ local function handleCommand(...)
         if not cfg.profile or cfg.profile~=Config.identity() then State.addLog('warn','Waiting for character profile') return end
         Bot.start(State, cfg)
     elseif sub == 'pause' then
+        State.keyJob,State.raidJob,State.raidRequest=nil,nil,nil
         Bot.pause(State)
     elseif sub == 'stop' then
+        State.keyJob,State.raidJob,State.raidRequest=nil,nil,nil
         Bot.stop(State)
     elseif sub == 'update' then
         if args[2]=='cancel' then Update.cancel(State) else Update.start(State,cfg) end
@@ -67,6 +71,13 @@ local function handleCommand(...)
         Update.cancel(State)
     elseif sub == 'hud' then
         cfg.ui.hud = not cfg.ui.hud
+    elseif sub == 'bar' then
+        cfg.botKeys.open=not cfg.botKeys.open
+    elseif sub == 'bots' then
+        UI.openBots(State,cfg,'Orders')
+    elseif sub == 'key' then
+        local op=(args[2] or ''):lower()
+        Keys.request(State,cfg,tonumber(op) or op,{mode='all'})
     elseif sub == 'radar' then
         UI.openRadar(State,cfg)
     elseif sub == 'classic' or sub == 'moonlit' then
@@ -104,6 +115,8 @@ local function handleCommand(...)
     elseif sub == 'reload' then
         if not cfg.profile or cfg.profile~=Config.identity() then return end
         Config.reload(cfg)
+        Keys.reset(State)
+        Raid.reset(State)
         UI.reset()
         State.saveNotice = 'Settings reloaded from disk.'
         State.addLog('info', State.saveNotice)
@@ -123,7 +136,7 @@ local function handleCommand(...)
     elseif sub == '' then
         State.uiOpen = not State.uiOpen
     else
-        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|radar|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
+        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|bar|bots|key|radar|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
     end
 end
 
@@ -163,7 +176,9 @@ while not State.terminate do
         mq.cmd('/timed 10 /lua run mq2bot')
         break
     end
+    Keys.tick(State,cfg)
     Bot.tick(State, cfg)
+    Raid.tick(State,cfg)
     Radar.tick(State,cfg)
     mq.delay(50)
 end

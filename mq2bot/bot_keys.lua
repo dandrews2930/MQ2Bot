@@ -1,0 +1,224 @@
+-- Manual EQEmu commands. A button holds structured spell and recipient data,
+-- never arbitrary chat text. All commands run in the controller, outside ImGui.
+local mq=require('mq')
+local T=mq.TLO
+local Config=require('config')
+local M={}
+M.classes={'Warrior','Cleric','Paladin','Ranger','Shadow Knight','Druid','Monk','Bard',
+    'Rogue','Shaman','Necromancer','Wizard','Magician','Enchanter','Beastlord','Berserker'}
+M.short={'WAR','CLR','PAL','RNG','SHD','DRU','MNK','BRD','ROG','SHM','NEC','WIZ','MAG','ENC','BST','BER'}
+M.actions={attack='attack',summon='summon',guard='guard',follow='guard clear',hold='hold',release='hold clear'}
+local function tidy(text) return (text or ''):match('^%s*(.-)%s*$') end
+function M.valid(name)
+    return type(name)=='string' and #name<=63 and name:match('^%a+$')~=nil
+end
+function M.classID(text)
+    local key=tostring(text or ''):upper():gsub('[^A-Z]','')
+    if key=='SK' then return 5 end
+    for i,n in ipairs(M.classes) do
+        if key==M.short[i] or key==n:upper():gsub(' ','') then return i end
+    end
+end
+function M.recipient(who)
+    if type(who)~='table' then return end
+    if who.mode=='all' then return 'spawned','All bots' end
+    if who.mode=='class' and M.classes[who.class] then return 'byclass '..who.class,M.short[who.class] end
+    if who.mode=='one' and M.valid(who.name) then return 'byname '..who.name,who.name end
+end
+local function spell(id)
+    local s=T.Spell(id)
+    local n=s and s.Name()
+    local actual=s and tonumber(s.ID())
+    if not n or n=='' or n=='NULL' or not actual or actual<1 or actual~=math.floor(actual) then return end
+    return s,n,actual
+end
+local function verify(entry)
+    if type(entry)~='table' or type(entry.name)~='string' or type(entry.id)~='number' then return end
+    local _,name,id=spell(entry.id)
+    if name~=entry.name then _,name,id=spell(entry.name) end
+    if name==entry.name then return id end
+end
+function M.pin(keys,entry,who,label)
+    local arg=M.recipient(who)
+    if not arg or not entry or not entry.name or not entry.id then return nil,'Choose a spell and a valid recipient.' end
+    for i,p in ipairs(keys.pins) do
+        if p.id==entry.id and M.recipient(p.who)==arg then return nil,'Already on button '..i..'.' end
+    end
+    if #keys.pins>=18 then return nil,'Remove a button before adding more.' end
+    label=tidy(label)
+    if #label>32 or label:find('[%c#]') then return nil,'Use a label of up to 32 characters without #.' end
+    local p={id=entry.id,name=entry.name,label=label~='' and label or entry.name:gsub(' Discipline$',''),
+        who={mode=who.mode,class=who.class,name=who.name},disc=entry.disc}
+    keys.pins[#keys.pins+1]=p
+    keys.open=true
+    return true,'Added '..p.label..' to button '..#keys.pins..'.'
+end
+local function notice(state,msg)
+    state.keyStatus=msg
+    state.keyUntil=mq.gettime()+4000
+end
+function M.request(state,cfg,action,who)
+    if state.keyJob then notice(state,'Finish the previous command first.') return false end
+    local pin=type(action)=='number' and cfg.botKeys.pins[action] or nil
+    if pin then who=pin.who
+    elseif action~='auras' and not M.actions[action] then notice(state,'Unknown button.') return false end
+    local selector,label=M.recipient(who)
+    if not selector then notice(state,'Choose a class or a bot first.') return false end
+    local target=tonumber(T.Target.ID()) or 0
+    if action=='attack' and (target<=0 or T.Target.Type()~='NPC' or T.Target.Dead()~=false) then
+        notice(state,'Target a living NPC first.') return false
+    end
+    local entries
+    if pin then entries={pin}
+    elseif action=='auras' then entries=cfg.botKeys.auras end
+    local now=mq.gettime()
+    state.keyJob={action=action,entries=entries,selector=selector,label=label,zone=state.zoneKey,
+        target=target,at=now,expires=now+1800,profile=cfg.profile}
+    return true
+end
+local function send(state,cfg,now)
+    local job=state.keyJob
+    if not job or now<job.at then return end
+    if not job.zone or job.zone~=state.zoneKey or now>job.expires or not job.profile
+        or job.profile~=cfg.profile or Config.identity()~=cfg.profile or T.Me.Dead() or T.Me.Hovering()
+        or (tostring(T.Zone.ID())..'/'..tostring(T.Me.Instance()))~=job.zone then
+        state.keyJob=nil notice(state,'Command cancelled. Character or zone changed.') return
+    end
+    if (job.action=='attack' or job.entries) and (tonumber(T.Target.ID()) or 0)~=job.target then
+        state.keyJob=nil notice(state,'Target changed. Click again.') return
+    end
+    if job.action=='attack' and (T.Target.Type()~='NPC' or T.Target.Dead()~=false) then
+        state.keyJob=nil notice(state,'Attack cancelled. No living NPC.') return
+    end
+    if not job.lines then
+        job.lines={}
+        if job.entries then
+            for i,e in ipairs(job.entries) do
+                local id=verify(e)
+                if not id then
+                    state.keyJob=nil notice(state,'Spell changed or missing. Check the button in Spells.') return
+                end
+                job.lines[i]='cast spellid '..id..' '..job.selector
+            end
+        else
+            job.lines[1]=M.actions[job.action]..' '..job.selector
+            if job.action=='summon' and job.selector=='spawned' then job.lines[1]='summon all' end
+        end
+    end
+    local cmd=table.remove(job.lines,1)
+    if not cmd then state.keyJob=nil notice(state,'Choose an aura first.') return end
+    mq.cmd('/say ^'..cmd)
+    notice(state,'Sent ^'..cmd)
+    if #job.lines==0 then state.keyJob=nil else job.at=now+100 end
+end
+
+-- Use the current client's spell file as a name index. Check results against
+-- the active spell TLO so ranks, levels and IDs follow the server's data.
+local catalog,source
+local function closeFile()
+    if source then source:close() source=nil end
+end
+function M.reset(state)
+    closeFile()
+    if catalog and not catalog.ready then catalog=nil end
+    state.keyJob,state.botSearch,state.keyStatus=nil,nil,nil
+end
+local function addResult(q,key)
+    local s,name,id=spell(key)
+    if not s or q.seen[id] or (type(key)=='number' and key~=id) then return end
+    if q.query~='' and not name:lower():find(q.query,1,true) and id~=tonumber(q.query) then return end
+    local level=q.class and tonumber(s.Level(q.class)()) or nil
+    if q.class and (not level or level<1 or level>=255 or (q.cap>0 and level>q.cap)) then return end
+    local disc=s.IsSkill()==true or name:lower():find('discipline',1,true)~=nil
+    if q.kind=='Disc' and not disc or q.kind=='Spell' and disc then return end
+    q.seen[id]=true
+    q.rows[#q.rows+1]={name=name,id=id,level=level,disc=disc}
+end
+function M.search(state,query,class,cap,kind)
+    query=tidy(query)
+    state.botSearch={query=query:lower(),text=query,class=class,cap=cap or 0,kind=kind,rows={},seen={},i=1}
+end
+local function scan(state)
+    local q=state.botSearch
+    if not q or q.done then return end
+    if not q.started then
+        q.started=true
+        if q.query=='' and not q.class then q.done='Enter a name or select a class.' return end
+        if q.query~='' then
+            addResult(q,tonumber(q.text) or q.text)
+            if not tonumber(q.text) then addResult(q,q.text..' Discipline') end
+        end
+        if not catalog then
+            local path=T.EverQuest.Path and T.EverQuest.Path()
+            if path and path~='' then source=io.open(path..'/spells_us.txt','rb') end
+            if not source then q.done='Name index unavailable. Try the full spell or discipline name.' return end
+            catalog={}
+        end
+    end
+    -- A finite amount of disk and TLO work per controller pulse.
+    if source then
+        for i=1,850 do
+            local line=source:read('*l')
+            if not line then closeFile() catalog.ready=true break end
+            local id,name=line:match('^(%d+)%^([^^]+)%^')
+            if name then
+                local index=tonumber(id)
+                catalog[#catalog+1]={id=index,key=name:lower()}
+                -- For class browsing skip spells whose class field is 255.
+                -- RoF2 spells_us has class levels at zero-based fields 104..119.
+                do
+                    local pos=1
+                    for j=1,104 do
+                        local div=line:find('^',pos,true)
+                        if not div then pos=nil break end
+                        pos=div+1
+                    end
+                    if pos then
+                        local mask,shift=0,1
+                        for j=1,16 do
+                            local div=line:find('^',pos,true)
+                            local level=div and tonumber(line:sub(pos,div-1))
+                            if not level then mask=nil break end
+                            if level>0 and level<255 then mask=mask+shift end
+                            shift=shift*2
+                            pos=div+1
+                        end
+                        catalog[#catalog].mask=mask
+                    end
+                end
+            end
+        end
+    end
+    local budget=45
+    while q.i<=#catalog and budget>0 and #q.rows<240 do
+        local v=catalog[q.i]
+        q.i=q.i+1
+        if (q.query=='' and (not v.mask or math.floor(v.mask/2^(q.class-1))%2==1))
+            or (q.query~='' and (v.key:find(q.query,1,true) or v.id==tonumber(q.query))) then
+            addResult(q,v.id)
+            budget=budget-1
+        end
+    end
+    if #q.rows>=240 then q.done='First 240 matches. Narrow your search.'
+    elseif catalog.ready and q.i>#catalog then q.done=#q.rows..' matches' end
+    if q.done then
+        if source then closeFile() catalog=nil end
+        table.sort(q.rows,function(a,b)
+            if a.level~=b.level then return (a.level or 0)>(b.level or 0) end
+            if a.name==b.name then return a.id<b.id end
+            return a.name<b.name
+        end)
+    end
+end
+function M.tick(state,cfg)
+    local ok,err=pcall(send,state,cfg,mq.gettime())
+    if not ok then state.keyJob=nil notice(state,'Command unavailable. '..tostring(err)) end
+    if state.botSearch and not state.botSearch.done then
+        local success,why=pcall(scan,state)
+        if not success then
+            closeFile() catalog=nil
+            state.botSearch.done='Cannot read client spells. '..tostring(why)
+        end
+    end
+end
+return M

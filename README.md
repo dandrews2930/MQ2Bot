@@ -1,6 +1,8 @@
-# MQ2Bot 1.1.0
+# MQ2Bot 1.2.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Bot hotbar and raid tools** let you send orders, search your client's spells and disciplines by name, pin a button for all spawned bots, a class or one bot, and plan raid groups. Use `/mq2bot bar` for the compact window or `/mq2bot bots` for the editor. Existing EmuBot layouts and gear records are optional read-only sources.
 
 **Camp radar** shows nearby NPCs and corpses, your heading, movement trail and camp radius. Click **Radar** on Overview or use `/mq2bot radar`. Select a marker or row to change its Hunt or Ignore rule. Set the estimated respawn interval for each zone to match your server.
 

@@ -1,4 +1,4 @@
-# MQ2Bot 1.1.0
+# MQ2Bot 1.2.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -139,9 +139,36 @@ Find **Use MQ2RWarp** in **Navigation** and **Use EQEmu bots** in **Combat** or 
 
 **Use EQEmu bots** works with Combat enabled. When the character engages a living NPC in melee or casting range, MQ2Bot waits half a second after a warp or approach to let the server register your position. It sends `/say ^summon all`, waits half a second and sends `/say ^attack` if the same NPC is still engaged and in range. It sends one pair per engagement. Changing targets, pausing, stopping or turning the toggle off cancels the pending attack order. Orders already received by the server are unaffected. The commands follow the [EQEmu bot cheat sheet](https://docs.eqemu.dev/server/bots/bot-cheat-sheet/). Your server must support bots and these aliases.
 
+## Bot hotbar
+
+Open **Bots → Orders** or run `/mq2bot bots`. Enable **Compact bar** or use `/mq2bot bar` to show only the movable buttons when the main window is closed. The recipient selector above the buttons controls Attack, Summon, Guard, Hold and Auras. Attack uses the living NPC you have targeted. Right-click Guard or Hold to clear it. You can also use **Clear guard** and **Clear hold** in Orders.
+
+Manual buttons send a command when clicked, even if the controller is idle or automatic combat orders are disabled. They never switch your game target. Auras requests Champion's Aura followed by Bloodlust Aura with a 100 ms gap. Change either one with **Set aura 1** or **Set aura 2** in Spells.
+
+### Make a spell or discipline button
+
+1. Open **Bots → Spells** or click **+ Key** on the bar. Click **Find Cleaving Rage** for the Berserker example. Otherwise select a class, enter part of a spell name, and choose the desired rank. Leave the name blank to browse a class. Zero removes the level ceiling.
+2. Select the result, then check **Send to**. Choose **Berserker**, **All spawned bots** or a single bot by name. Review the generated command underneath. You can enter a shorter button label.
+3. Click **Add to bar** to save the button for the active profile. This does not cast. Click the new button to send the request. Its recipient stays fixed when the top selector changes.
+
+You can store 18 buttons. The compact bar shows six per page. **Orders** lets you reorder or remove buttons. An EQ social can run `/mq2bot key 1` to activate the first saved button. Changing the order also changes button numbers.
+
+The picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. If the file is unavailable, try the complete name. The picker can show spells the bot has not learned. Your server decides which [forced casts](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_cast.cpp) are available. The command status reports a request, not a successful cast.
+
+## Raid and gear
+
+**Bots → Raid → Live** shows six groups per page. Hover a member for available HP and mana. Choose a member to give orders or create a spell button. **Plan** holds an editable layout. Use **Capture live**, load a saved layout or start a new one. Drag between slots to swap, or select **Move** and click a destination on either page. Save a named copy with **Save layout**. Editing the plan alone never rearranges a live raid.
+
+- **Fill missing** checks the current plan and spawns or invites known bots one at a time. Known names come from the current owner's local EmuBot records, saved bot groups or **Add my bot**. Use only names you own. A name from an imported layout alone does not count as a bot you own.
+- **Apply groups** requires a locked raid and raid leadership. The script uses the EQ raid window to select each known bot and verifies its name before moving it. It skips players and reports full groups. Free a slot in EQ to resolve a swap between two full groups. MQ2Bot leaves the raid lock under your control.
+- **Refill saved raid** is optional. Enable **Use EQEmu bots**, save a plan, then enable refill. It checks the saved plan between fights while running as leader of an unlocked raid. Loading a different layout turns refill off. The existing five-bot group editor is under **Bots → Groups**.
+- **Upgrades** compares the cursor item with cached EmuBot equipment. Live groups take precedence, including ungrouped members. An asterisk marks a planned group. Unknown gear has no calculated deltas. This page does not trade, equip or move items.
+
+If present, the EmuBot server database in MacroQuest resources and the JSON layouts in `config/EmuBot` are read-only. **Refresh EmuBot** reloads those files. Cached gear reflects the last EmuBot scan. The optional integrations use lsqlite3 and dkjson. The hotbar and live raid view work without an EmuBot database.
+
 ## Saved bot groups
 
-1. On **Bots**, enter a group name and one to five existing bot first names, separated by commas. **Capture party** copies non-mercenary party members. Remove any player names before saving.
+1. On **Bots → Groups**, enter a group name and one to five existing bot first names, separated by commas. **Capture party** copies non-mercenary party members. Remove any player names before saving.
 2. Click **Save group** to save the roster and current settings. Reusing a group name updates it for this character and server. MQ2Bot stores its own groups separately from EmuBot.
 3. Choose a roster and click **Spawn and invite**. This works even when the controller is idle. The bot waits for downtime, issues `/say ^spawn Name` for missing bots and uses `/invite Name` when each appears. It skips grouped members, respects the group size limit and moves on after 10 seconds waiting on spawn or 5 seconds waiting on an invite.
 4. For automatic refills, enable **Use EQEmu bots** and **Refill missing bots between fights**, then save. A running controller checks again a few seconds after a complete group, so a bot that dies is respawned at the next quiet moment between fights. An incomplete roster is retried after a minute. A bot that is still on the group list but no longer in the zone counts as missing. **Cancel job** stops the current attempt. Disable refill to prevent later retries.
@@ -218,6 +245,10 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot autobuild off` | Return to the manual list, leaving Enable rotation unchanged |
 | `/mq2bot bags` | Refresh the Inventory snapshot |
 | `/mq2bot hud` | Toggle the compact HUD |
+| `/mq2bot bots` | Open the bot editor |
+| `/mq2bot bar` | Toggle the compact bot hotbar |
+| `/mq2bot key 1` | Send the first saved hotkey to its stored recipient |
+| `/mq2bot key attack` | Send a manual order to all spawned bots. Also accepts summon, guard, follow, hold, release and auras. |
 | `/mq2bot radar` | Open the Moonlit Keep camp radar |
 | `/mq2bot classic` | Open the original tabbed interface |
 | `/mq2bot moonlit` | Open the Moonlit Keep interface |
@@ -237,6 +268,7 @@ See **Profiles and migration** above for settings locations. Importing a v0.2 sh
 | `ui.lua`, `panels.lua`, `config.lua` | Shared editors, classic interface and settings persistence |
 | `moon_shell.lua`, `moon_skin.lua`, `moon_keep.lua`, `moon_view.lua` | Moonlit Keep window, themes, landscape, live overview and HUD |
 | `radar.lua`, `moon_radar.lua` | Camp and character scans, map, mob rule controls and estimated respawn timers |
+| `bot_keys.lua`, `bot_desk.lua`, `bot_data.lua`, `raid_tools.lua` | Manual orders, ability search, compact hotbar, optional EmuBot imports and raid planning |
 | `update.lua`, `update_win.lua` | GitHub updates, asynchronous WinHTTP requests, file checks and backups |
 | `readiness.lua`, `emergency.lua` | Personal and party checks, meditation, pull limits and low HP actions |
 | `rotation.lua`, `combat_actions.lua` | Cycle and priority rotations, burn rules and validated requests |

@@ -13,9 +13,11 @@ local Panels = require('panels')
 local Update = require('update')
 local Moon = require('moon_shell')
 local RadarPanel = require('moon_radar')
+local Desk = require('bot_desk')
 
 local M = {}
 M.openRadar=Moon.openRadar
+M.openBots=Desk.open
 
 local VERSION = Update.version
 local editor = { name = '', search = '', recent = false }
@@ -31,6 +33,7 @@ function M.reset()
     Panels.reset()
     Moon.reset()
     RadarPanel.reset()
+    Desk.reset()
 end
 
 local function tloString(fn, fallback)
@@ -406,7 +409,7 @@ local sections={
     Radar=RadarPanel.draw,
     Combat=drawCombatTab, Rotation=Panels.rotation, Readiness=Panels.readiness, Mobs=Panels.mobs,
     Camp=drawCampTab, Navigation=drawNavTab, Looting=drawLootTab, Inventory=Panels.inventory,
-    Bots=Panels.bots, Buffs=Panels.buffs, Settings=drawSettingsTab,
+    Bots=Desk.draw, Buffs=Panels.buffs, Settings=drawSettingsTab,
     Session=function(state,cfg)
         drawDashboard(state,cfg,true)
         Panels.session(state)
@@ -414,6 +417,7 @@ local sections={
 }
 
 function M.draw(state, cfg)
+    if cfg.botKeys.open and Moon.supported() then Desk.bar(state,cfg) end
     if not cfg.ui.classic and Moon.supported() then
         return Moon.draw(state,cfg,sections,openDrop)
     end
@@ -474,7 +478,7 @@ function M.draw(state, cfg)
                 imgui.EndTabItem()
             end
             if imgui.BeginTabItem('Bots') then
-                Panels.bots(state,cfg)
+                if Moon.supported() then Desk.draw(state,cfg) else Panels.bots(state,cfg) end
                 imgui.EndTabItem()
             end
             if imgui.BeginTabItem('Buffs') then

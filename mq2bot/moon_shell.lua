@@ -14,6 +14,7 @@ function M.reset()
     page='Overview'
     View.reset()
 end
+function M.bots() page='Bots' end
 function M.openRadar(state,cfg)
     if not M.supported() then
         state.addLog('warn','Radar requires the ImGui drawing API.')

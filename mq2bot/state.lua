@@ -6,6 +6,8 @@ local M = {}
 local MAX_LOG = 100
 
 function M.init(cfg)
+    require('bot_keys').reset(M)
+    require('raid_tools').reset(M)
     M.resting, M.sat, M.seatAt, M.standAt = {},nil,nil,0
     M.hold, M.recovering, M.atLimit, M.checkParty, M.groupHold = nil,nil,false,0,nil
     M.emergencyStatus, M.emergencyCheck, M.emergencyAt = 'Idle',0,0
