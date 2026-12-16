@@ -5,8 +5,10 @@ local Keys=require('bot_keys')
 local Data=require('bot_data')
 local Config=require('config')
 local Recovery=require('recovery')
+local Gear=require('gear')
 local M={}
 function M.reset(s)
+    Gear.reset(s)
     s.botCache,s.botNames,s.botMap,s.importedRaids={},{},{},{}
     s.liveBots={raid={},party={},slots={},extra={},count=0}
     s.raidJob,s.raidRequest,s.comparison,s.raidSeen,s.gearSeen=nil,nil,nil,nil,nil
@@ -157,16 +159,24 @@ local function tick(s,cfg,now)
     end
     local auto=cfg.raid.maintain and cfg.combat.useBots and s.engaged and not s.paused and cfg.raid.saved[cfg.raid.selected]
     local visible=s.raidSeen and now-s.raidSeen<400
-    if not (visible or s.refreshBots or s.raidJob or s.raidRequest or (auto and now>=s.nextRefill)) then return end
+    local gear=s.gear.job or s.gear.request
+    if not (visible or gear or s.refreshBots or s.raidJob or s.raidRequest or (auto and now>=s.nextRefill)) then return end
     if not s.zoneKey or not cfg.profile or cfg.profile~=Config.identity() or Recovery.dead() then
+        Gear.cancel(s)
         return finish(s,'Waiting for a living character.')
     end
     if s.raidRequest=='cancel' then return finish(s,'Raid job cancelled.') end
-    if now<s.nextRaid and not s.raidRequest and not s.refreshBots then return end
-    s.nextRaid=now+(s.raidJob and 170 or 520)
+    if now<s.nextRaid and not s.raidRequest and not s.refreshBots and not s.gear.request
+            and not (s.gear.job and s.gear.job.give) then
+        if gear then Gear.tick(s,cfg,now) end
+        return
+    end
+    s.nextRaid=now+((s.raidJob or gear) and 170 or 520)
+    Gear.load(s,cfg)
     if not s.cacheNote or s.refreshBots then Data.refresh(s) s.comparison=nil end
     Data.live(s)
     Data.directory(s,cfg)
+    if gear then Gear.tick(s,cfg,now) end
     if s.gearSeen and now-s.gearSeen<400 then Data.compare(s,cfg) end
     if s.raidRequest and not s.raidJob then
         local mode=s.raidRequest
@@ -191,6 +201,7 @@ function M.tick(s,cfg)
     if now<s.raidRetry then return end
     local ok,err=pcall(tick,s,cfg,now)
     if not ok then
+        Gear.cancel(s)
         finish(s,'Raid tools unavailable. '..tostring(err))
         s.raidRetry=now+2500
     end

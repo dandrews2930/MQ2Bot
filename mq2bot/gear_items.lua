@@ -1,0 +1,128 @@
+-- Item snapshots contain plain values only. Slot 0 is a real equipment slot.
+local mq=require('mq')
+local Keys=require('bot_keys')
+local M={}
+M.slots={'Ear 1','Head','Face','Ear 2','Neck','Shoulders','Arms','Back','Wrist 1','Wrist 2','Range','Hands',
+    'Primary','Secondary','Finger 1','Finger 2','Chest','Legs','Feet','Waist','Power','Ammo',[0]='Charm'}
+local fields={ac='AC',hp='HP',mana='Mana',endurance='Endurance',damage='Damage',delay='ItemDelay'}
+local function race(s) return tostring(s or ''):lower():gsub('[^a-z]','') end
+local function read(fn)
+    local ok,v=pcall(fn)
+    if ok and v~=nil and v~='' and v~='NULL' then return v end
+end
+function M.stats(t)
+    local result={}
+    for k,member in pairs(fields) do
+        local v=read(function() return t[member]() end)
+        result[k]=tonumber(v)
+    end
+    return result
+end
+
+function M.cursor()
+    local c=mq.TLO.Cursor
+    local id=tonumber(c.ID()) or 0
+    if id<1 then return end
+    local name=c.Name()
+    if not name or name=='' then return end
+    local item=M.stats(c)
+    item.id,item.name=id,name
+    item.link=read(function() return c.ItemLink('RAW')() end)
+    item.stack=tonumber(read(function() return c.Stack() end) or 1) or 1
+    item.lore=read(function() return c.Lore() end)==true
+    item.req=tonumber(c.RequiredLevel()) or 0
+    item.slots,item.classes,item.races={},{},{}
+    local nc,nr=tonumber(c.Classes()) or 0,tonumber(c.Races()) or 0
+    item.allClasses,item.allRaces=nc>=16,nr>=16 or nr==0
+    for i=1,math.min(24,tonumber(c.WornSlots()) or 0) do
+        local slot=tonumber(c.WornSlot(i).ID())
+        if M.slots[slot] then item.slots[#item.slots+1]=slot end
+    end
+    if not item.allClasses then
+        for i=1,math.min(16,nc) do
+            local class=Keys.classID(c.Class(i)())
+            if class then item.classes[class]=true end
+        end
+    end
+    if not item.allRaces then
+        for i=1,math.min(16,nr) do
+            local r=race(c.Race(i)())
+            if r~='' then item.races[r]=true end
+        end
+    end
+    return item
+end
+
+function M.compatible(c,b)
+    return b.class and (c.allClasses or c.classes[b.class]) and (c.allRaces or c.races[race(b.race)])
+        and (b.level or 0)>=c.req
+end
+function M.sameCursor(a,b)
+    return a and b and a.id==b.id and a.name==b.name and a.link==b.link and a.stack==b.stack
+end
+function M.sameSlot(a,b)
+    if not a or not b then return false end
+    if a.empty or b.empty then return a.empty and b.empty end
+    return a.id and a.id==b.id and a.name==b.name and (not a.link or a.link==b.link)
+end
+local tank={[1]=true,[3]=true,[5]=true}
+local healer={[2]=true,[6]=true,[10]=true}
+local caster={[11]=true,[12]=true,[13]=true,[14]=true}
+-- Relative weights make the tradeoffs visible. Unknown values never turn
+-- into zero points. Damage / delay is considered only for comparable items.
+local weights={
+    Tank={hp=1,ac=5,endurance=.15},
+    Healer={hp=.6,ac=1,mana=1},
+    Caster={hp=.5,ac=1,mana=1},
+    Melee={hp=.8,ac=2,endurance=.4},
+}
+local function role(class)
+    return tank[class] and 'Tank' or healer[class] and 'Healer' or caster[class] and 'Caster' or 'Melee'
+end
+local function score(row)
+    local n=0
+    for stat,w in pairs(weights[row.role]) do
+        if not row[stat] then return end
+        n=n+w*row[stat]
+    end
+    if row.ratio then n=n+row.ratio*100 end
+    return math.floor(n+.5)
+end
+local function ratio(item)
+    local delay=tonumber(item.delay)
+    if delay and delay>0 and tonumber(item.damage) then return item.damage/delay end
+end
+function M.row(c,b,slot,group,source)
+    local old=b.items[slot] or {}
+    local row={name=b.name,group=group,source=source,class=b.class,slot=M.slots[slot],number=slot,
+        role=role(b.class),current=old.empty and 'Empty' or old.name,old=old,scanned=b.scanned}
+    if old.locked then row.reason='Unavailable slot' return row end
+    if c.lore then
+        for _,v in pairs(b.items) do
+            if v.id==c.id then row.reason='Lore duplicate' return row end
+        end
+    end
+    if old.id==c.id then row.reason='Already equipped' return row end
+    if not old.empty and not old.name then row.reason='Not scanned' return row end
+    for k in pairs(fields) do
+        local v=old.empty and 0 or tonumber(old[k])
+        if c[k] and v then row[k]=c[k]-v end
+    end
+    if slot==11 or slot==13 or slot==14 then
+        local before,after=ratio(old),ratio(c)
+        if before and after then row.ratio=after-before
+        elseif old.empty then row.ratio=after
+        elseif before or after then row.reason='Check item types' end
+    end
+    if not row.reason then row.score=score(row) end
+    if not row.score and not row.reason then row.reason='Stats missing' end
+    return row
+end
+function M.better(a,b)
+    if a.score~=b.score then return (a.score or -math.huge)>(b.score or -math.huge) end
+    if a.source~=b.source then return a.source=='live' or (b.source~='live' and a.source=='plan') end
+    if a.group~=b.group then return (a.group or 99)<(b.group or 99) end
+    if a.name~=b.name then return a.name<b.name end
+    return a.number<b.number
+end
+return M

@@ -1,6 +1,8 @@
-# MQ2Bot 1.2.1
+# MQ2Bot 1.3.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Raid gear management** is available under **Bots → Upgrades**, on the compact bar's **Gear** button and through `/mq2bot gear`. Pause hunting, empty the cursor and choose **Scan raid**. MQ2Bot reads equipment from your own bots in the live raid and saves the results by character. Place one item on your cursor to rank compatible slots by role. Select a row and click the named **Give** button to request one exchange and verify the result. [Read the setup and server requirements](mq2bot/README.md#raid-gear-management).
 
 **Hunting and melee recovery** support searches up to 10,000 feet from you or your camp. MQ2Bot checks melee reach and line of sight, then tries a closer Nav route when blocked. For an optional one-time warp per stalled engagement, leave **Use MQ2RWarp** off and enable **Navigation → Warp if melee stalls**. The delay defaults to 8 seconds.
 

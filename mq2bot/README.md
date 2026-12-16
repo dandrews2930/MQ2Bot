@@ -1,4 +1,4 @@
-# MQ2Bot 1.2.1
+# MQ2Bot 1.3.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -169,9 +169,25 @@ The picker reads the local `spells_us.txt` in batches and checks matches against
 - **Fill missing** checks the current plan and spawns or invites known bots one at a time. Known names come from the current owner's local EmuBot records, saved bot groups or **Add my bot**. Use only names you own. A name from an imported layout alone does not count as a bot you own.
 - **Apply groups** requires a locked raid and raid leadership. The script uses the EQ raid window to select each known bot and verifies its name before moving it. It skips players and reports full groups. Free a slot in EQ to resolve a swap between two full groups. MQ2Bot leaves the raid lock under your control.
 - **Refill saved raid** is optional. Enable **Use EQEmu bots**, save a plan, then enable refill. It checks the saved plan between fights while running as leader of an unlocked raid. Loading a different layout turns refill off. The existing five-bot group editor is under **Bots → Groups**.
-- **Upgrades** compares the cursor item with cached EmuBot equipment. Live groups take precedence, including ungrouped members. An asterisk marks a planned group. Unknown gear has no calculated deltas. This page does not trade, equip or move items.
+- **Upgrades** scans your own raid bots, compares equipment and handles individual item handoffs. Live groups take precedence, including ungrouped members. An asterisk marks a planned group.
 
 If present, the EmuBot server database in MacroQuest resources and the JSON layouts in `config/EmuBot` are read-only. **Refresh EmuBot** reloads those files. Cached gear reflects the last EmuBot scan. The optional integrations use lsqlite3 and dkjson. The hotbar and live raid view work without an EmuBot database.
+
+## Raid gear management
+
+Open **Bots → Upgrades**, click **Gear** on the compact bar or use `/mq2bot gear`. You can browse saved results while hunting. Pause or stop hunting before starting a scan or giving an item.
+
+1. Stand still out of combat with your bots in the raid and clear the cursor. Close loot, trade and confirmation windows. Run only one bot inventory scanner at a time. The server's slot lines omit the bot's name.
+2. Click **Scan raid**. MQ2Bot checks ownership with `^botlist` and requests one inventory at a time with `^inventorylist byname`. It leaves your game target alone. A complete scan replaces that bot's old record. An interrupted or overlapping reply stops the scan and keeps previous complete records.
+3. Leave **Open item links for stats** checked to inspect distinct equipment links using MQ2ItemDisplay. This opens item windows and can take time on a large raid. Turn it off to collect names and empty slots first. **Read missing stats** can fill in missing numbers later. Select a bot to inspect every slot or rescan just that bot.
+4. Put one item on the cursor. Use the search field for a bot name, class code, group such as G3 or slot. **Raid only** starts on. Clear it to include other saved bots. **Upgrades only** limits results to positive scores.
+5. Select a row and review the equipped item, slot, gains and losses. Check augments, effects, paired slots and both hands yourself. Leave bag space for any returned equipment. Click **Give to [bot] / [slot]** only when you want to transfer the cursor item. The server controls the exchange.
+
+The named button checks the item, bot, ownership and slot again, sends one `^inventorygive byname` with the requested slot and reads the inventory again to verify placement. It never automatically removes the old item or clears the cursor. If the server rejects the item, assigns another slot or cannot confirm the result, review the message and check both the bot and your cursor before trying again. Cancelling after the give was sent cannot undo a transfer.
+
+**Stat estimates** use class, race and required level for eligibility. Each score estimates the base-stat change for the bot's class. Tanks emphasize AC and HP, healers and casters emphasize mana, and melee classes favor HP, AC and endurance. Comparable damage and delay contribute through the change in their ratio. Scores omit focus effects, procs, augments and custom server restrictions. An empty slot counts as zero only when the server explicitly reports it empty. Unscanned slots and incomplete stats can have no score.
+
+MQ2Bot saves its own complete snapshots under `config/mq2bot/gear/` by profile. They take priority over optional EmuBot imports. A handoff needs a native scan and a live recipient in your zone. The scanner expects English responses and [EQEmu bot commands](https://docs.eqemu.dev/server/bots/bot-commands/). The [upstream inventory commands](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_inventory.cpp) support a named bot and requested slot. Custom servers may handle placement differently. Try an inexpensive item first.
 
 ## Saved bot groups
 
@@ -253,6 +269,7 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot bags` | Refresh the Inventory snapshot |
 | `/mq2bot hud` | Toggle the compact HUD |
 | `/mq2bot bots` | Open the bot editor |
+| `/mq2bot gear` | Open raid gear scans, comparisons and handoffs |
 | `/mq2bot bar` | Toggle the compact bot hotbar |
 | `/mq2bot key 1` | Send the first saved hotkey to its stored recipient |
 | `/mq2bot key attack` | Send a manual order to all spawned bots. Also accepts summon, guard, follow, hold, release and auras. |
@@ -276,6 +293,7 @@ See **Profiles and migration** above for settings locations. Importing a v0.2 sh
 | `moon_shell.lua`, `moon_skin.lua`, `moon_keep.lua`, `moon_view.lua` | Moonlit Keep window, themes, landscape, live overview and HUD |
 | `radar.lua`, `moon_radar.lua` | Camp and character scans, map, mob rule controls and estimated respawn timers |
 | `bot_keys.lua`, `bot_desk.lua`, `bot_data.lua`, `raid_tools.lua` | Manual orders, ability search, compact hotbar, optional EmuBot imports and raid planning |
+| `gear.lua`, `gear_items.lua`, `gear_view.lua` | Raid inventory scans, role-based comparisons and verified handoffs |
 | `update.lua`, `update_win.lua` | GitHub updates, asynchronous WinHTTP requests, file checks and backups |
 | `readiness.lua`, `emergency.lua` | Personal and party checks, meditation, pull limits and low HP actions |
 | `rotation.lua`, `combat_actions.lua` | Cycle and priority rotations, burn rules and validated requests |

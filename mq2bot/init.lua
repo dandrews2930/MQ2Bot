@@ -20,6 +20,7 @@ local Update = require('update')
 local Radar = require('radar')
 local Keys = require('bot_keys')
 local Raid = require('raid_tools')
+local Gear = require('gear')
 
 local cfg = Config.load()
 State.init(cfg)
@@ -57,6 +58,9 @@ local function handleCommand(...)
         sub = string.lower(tostring(args[1]))
     end
 
+    if sub=='start' or sub=='pause' or sub=='stop' or sub=='reload' or sub=='update' then
+        Gear.cancel(State)
+    end
     if sub == 'start' then
         if not cfg.profile or cfg.profile~=Config.identity() then State.addLog('warn','Waiting for character profile') return end
         Bot.start(State, cfg)
@@ -76,6 +80,8 @@ local function handleCommand(...)
         cfg.botKeys.open=not cfg.botKeys.open
     elseif sub == 'bots' then
         UI.openBots(State,cfg,'Orders')
+    elseif sub == 'gear' then
+        UI.openBots(State,cfg,'Upgrades')
     elseif sub == 'key' then
         local op=(args[2] or ''):lower()
         Keys.request(State,cfg,tonumber(op) or op,{mode='all'})
@@ -137,11 +143,12 @@ local function handleCommand(...)
     elseif sub == '' then
         State.uiOpen = not State.uiOpen
     else
-        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|bar|bots|key|radar|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
+        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|bar|bots|gear|key|radar|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
     end
 end
 
 mq.bind('/mq2bot', handleCommand)
+Gear.events(State)
 local function died()
     if State.engaged and not State.paused then State.deathEvent = true end
 end

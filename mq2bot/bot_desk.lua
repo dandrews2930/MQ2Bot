@@ -7,10 +7,11 @@ local Panels=require('panels')
 local Keys=require('bot_keys')
 local Raid=require('raid_tools')
 local Data=require('bot_data')
+local GearView=require('gear_view')
 local M={}
 local ui
 function M.reset()
-    ui={page='Orders',who={mode='all'},cast={mode='class',class=16},query='',kind='Both',cap=0,label='',
+    ui={gear={find='',page=1,raid=true,details=true,gains=false},page='Orders',who={mode='all'},cast={mode='class',class=16},query='',kind='Both',cap=0,label='',
         filterClass=16,pageKeys=1,title='',section=1,plan=false,add='',botFilter='',searchPage=1}
 end
 M.reset()
@@ -102,11 +103,13 @@ function M.bar(s,cfg)
     if visible then
         local pages=math.max(1,math.ceil(#cfg.botKeys.pins/6))
         ui.pageKeys=math.min(ui.pageKeys,pages)
-        recipients(s,ui.who,'bar',158)
+        recipients(s,ui.who,'bar',125)
         I.SameLine()
         if I.Button('+ Key') then M.open(s,cfg,'Spells') end
         I.SameLine()
         if I.Button('Raid') then M.open(s,cfg,'Raid') end
+        I.SameLine()
+        if I.Button('Gear') then M.open(s,cfg,'Upgrades') end
         I.SameLine()
         if I.Button('Edit') then M.open(s,cfg,'Orders') end
         if pages>1 then
@@ -446,36 +449,6 @@ local function raidPage(s,cfg)
         if I.SmallButton('Forget name') then raid.owned[ui.add:lower()]=nil save(s) end
     elseif s.raidJob and I.Button('Cancel raid job') then s.raidRequest='cancel' end
 end
-local function gear(s,cfg)
-    s.gearSeen=mq.gettime()
-    local c=s.comparison
-    I.TextWrapped('Place an item on your cursor to compare its base stats with the last EmuBot equipment scan. The comparison never moves items.')
-    if not c or c.id==0 then I.TextDisabled('Waiting for a cursor item.') return end
-    I.SeparatorText(c.name or 'Cursor item')
-    I.TextDisabled('%d compatible rows. Live groups take priority. * means saved plan. Unknown stats show a dash.',#c.rows)
-    local cols={'Bot','Group','Slot','Equipped','AC','HP','Mana','End','Dmg','Delay'}
-    if I.BeginTable('gear_compare',#cols,ImGuiTableFlags.ScrollY+ImGuiTableFlags.RowBg,ImVec2(0,345)) then
-        for i,col in ipairs(cols) do
-            if i==1 or i==4 then I.TableSetupColumn(col,ImGuiTableColumnFlags.WidthStretch)
-            else I.TableSetupColumn(col,ImGuiTableColumnFlags.WidthFixed,i==3 and 79 or 47) end
-        end
-        I.TableSetupScrollFreeze(0,1) I.TableHeadersRow()
-        for _,row in ipairs(c.rows) do
-            I.TableNextRow()
-            for _,text in ipairs({row.name,row.group and (row.group==0 and 'None' or row.group..(row.source=='plan' and '*' or '')) or '-',row.slot,row.current or 'Unknown'}) do
-                I.TableNextColumn() I.TextWrapped('%s',text)
-            end
-            for _,k in ipairs({'ac','hp','mana','endurance','damage','delay'}) do
-                I.TableNextColumn()
-                local v=row[k]
-                if not v or v==0 then I.TextDisabled(v and '0' or '-')
-                elseif (k=='delay' and v<0) or (k~='delay' and v>0) then I.TextColored(.4,.92,.72,1,'%+d',v)
-                else I.TextColored(.98,.48,.51,1,'%+d',v) end
-            end
-        end
-        I.EndTable()
-    end
-end
 function M.draw(s,cfg)
     s.raidSeen=mq.gettime()
     for i,page in ipairs({'Orders','Spells','Raid','Upgrades','Groups'}) do
@@ -491,11 +464,11 @@ function M.draw(s,cfg)
     elseif ui.page=='Spells' then spellPage(s,cfg)
     elseif ui.page=='Groups' then Panels.bots(s,cfg)
     elseif ui.page=='Raid' then raidPage(s,cfg)
-    else gear(s,cfg) end
+    else GearView.draw(s,cfg,ui.gear) end
     if ui.page=='Raid' or ui.page=='Upgrades' then
         if I.SmallButton('Refresh EmuBot') then s.refreshBots=true end
         I.SameLine() I.TextDisabled('%s',s.cacheNote or 'Reading local roster...')
-        if s.raidNote then I.TextWrapped('%s',s.raidNote) end
+        if ui.page=='Raid' and s.raidNote then I.TextWrapped('%s',s.raidNote) end
     end
     if s.saveFailed then I.TextWrapped('%s',s.saveNotice or 'Save failed.') end
 end

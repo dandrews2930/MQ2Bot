@@ -2,6 +2,7 @@
 local mq=require('mq')
 local T=mq.TLO
 local Keys=require('bot_keys')
+local Items=require('gear_items')
 local M={}
 local function lower(s) return (s or ''):lower() end
 local function query(db,sql,owner,consume)
@@ -21,12 +22,12 @@ function M.readDatabase(db,owner)
                 level=tonumber(row.level),items={},owned=true}
         end
     end)
-    query(db,[[SELECT e.bot_name, e.slotid, i.name, i.ac, i.hp, i.mana, i.endurance, i.damage, i.delay
+    query(db,[[SELECT e.bot_name, e.slotid, i.item_id, i.name, i.ac, i.hp, i.mana, i.endurance, i.damage, i.delay
         FROM bot_equipment e LEFT JOIN items_catalog i ON i.id=e.catalog_id
         WHERE e.owner = ? COLLATE NOCASE AND e.location='Equipped']],owner,function(row)
         local bot=bots[lower(row.bot_name)]
         local slot=tonumber(row.slotid)
-        if bot and slot then bot.items[slot]=row end
+        if bot and slot then row.id=tonumber(row.item_id) bot.items[slot]=row end
     end)
     return bots
 end
@@ -88,6 +89,9 @@ end
 function M.refresh(state)
     local ok,bots,msg=pcall(inventory,T.Me.Name())
     state.botCache=ok and bots or {}
+    if state.gear then
+        for k,b in pairs(state.gear.bots) do state.botCache[k]=b end
+    end
     state.cacheNote=ok and msg or 'EmuBot cache unavailable.'
     local loaded,data=pcall(layouts)
     state.importedRaids=loaded and data or {}
@@ -102,7 +106,8 @@ local function member(unit,group,spawn)
     if not Keys.valid(name) then return end
     local row={name=name,group=group,class=Keys.classID(read(function() return unit.Class.ShortName() end)),
         level=read(function() return unit.Level() end)}
-    local here=spawn and (tonumber(spawn.ID()) or 0)>0 and not read(function() return unit.OtherZone() end)
+    row.id=spawn and tonumber(spawn.ID()) or 0
+    local here=row.id>0 and not read(function() return unit.OtherZone() end)
     row.dead=here and (spawn.Dead() or spawn.Type()=='Corpse') or false
     row.here=here and not row.dead
     if row.here then
@@ -168,46 +173,21 @@ function M.placement(state,cfg,name)
         if lower(s)==k then return math.ceil(index/6),'plan' end
     end
 end
-M.slots={'Ear 1','Head','Face','Ear 2','Neck','Shoulders','Arms','Back','Wrist 1','Wrist 2','Range','Hands',
-    'Primary','Secondary','Finger 1','Finger 2','Chest','Legs','Feet','Waist','Power','Ammo',[0]='Charm'}
+M.slots=Items.slots
 function M.compare(state,cfg)
-    local cur=T.Cursor
-    local id=tonumber(cur.ID()) or 0
-    local result={id=id,rows={}}
+    local item=Items.cursor()
+    local result={id=item and item.id or 0,rows={},item=item}
     state.comparison=result
-    if id<=0 then return end
-    result.name=cur.Name()
-    local req=tonumber(cur.RequiredLevel()) or 0
-    local slots,classes,races={},{},{}
-    local nc,nr=tonumber(cur.Classes()) or 0,tonumber(cur.Races()) or 0
-    for i=1,math.min(24,tonumber(cur.WornSlots()) or 0) do
-        local n=tonumber(cur.WornSlot(i).ID())
-        if n then slots[#slots+1]=n end
-    end
-    for i=1,math.min(16,nc) do
-        local c=Keys.classID(cur.Class(i)())
-        if c then classes[c]=true end
-    end
-    for i=1,math.min(16,nr) do races[lower(cur.Race(i)())]=true end
-    local stats={ac=tonumber(cur.AC()),hp=tonumber(cur.HP()),mana=tonumber(cur.Mana()),
-        endurance=tonumber(cur.Endurance()),damage=tonumber(cur.Damage()),delay=tonumber(cur.ItemDelay())}
+    if not item then return end
+    result.name=item.name
     for _,b in pairs(state.botCache) do
-        if (nc>=16 or classes[b.class]) and (nr>=16 or nr==0 or races[lower(b.race)]) and (b.level or 0)>=req then
+        if Items.compatible(item,b) then
             local group,source=M.placement(state,cfg,b.name)
-            for _,slot in ipairs(slots) do
-                local item=b.items[slot] or {}
-                local row={name=b.name,group=group,source=source,class=b.class,slot=M.slots[slot] or tostring(slot),current=item.name}
-                for stat,v in pairs(stats) do
-                    if tonumber(item[stat]) then row[stat]=v-tonumber(item[stat]) end
-                end
-                result.rows[#result.rows+1]=row
+            for _,slot in ipairs(item.slots) do
+                result.rows[#result.rows+1]=Items.row(item,b,slot,group,source)
             end
         end
     end
-    table.sort(result.rows,function(a,b)
-        if a.group~=b.group then return (a.group or 99)<(b.group or 99) end
-        if a.name==b.name then return a.slot<b.slot end
-        return a.name<b.name
-    end)
+    table.sort(result.rows,Items.better)
 end
 return M
