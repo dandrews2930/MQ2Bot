@@ -133,6 +133,12 @@ local function drawDashboard(state, cfg, session)
     end
 end
 
+local function huntRadius(label, value, minimum)
+    local radius = imgui.SliderInt(label, value, minimum, Config.maxHuntRadius, '%d ft')
+    -- Ctrl-clicking a slider lets ImGui accept numbers beyond its bounds.
+    return math.max(minimum, math.min(Config.maxHuntRadius, radius))
+end
+
 local function drawCombatTab(state, cfg)
     imgui.TextWrapped('Combat approaches the selected NPC and faces it. With auto-target enabled, an unanswered assist falls back to a nearby eligible NPC.')
     imgui.Spacing()
@@ -143,10 +149,12 @@ local function drawCombatTab(state, cfg)
     if cfg.camp.enabled then
         imgui.TextWrapped('Camp limits apply. Change the radius and height on the Camp tab.')
     else
-        cfg.combat.targetRadius = imgui.SliderInt('Target search radius', cfg.combat.targetRadius, 20, 1000, '%d ft')
+        cfg.combat.targetRadius = huntRadius('Target search radius', cfg.combat.targetRadius, 20)
+        imgui.TextDisabled('Ctrl-click the radius to enter up to 10,000 ft.')
         cfg.combat.targetZRadius = imgui.SliderInt('Target search Z radius', cfg.combat.targetZRadius, 10, 500, '%d ft')
     end
     cfg.combat.meleeRange = imgui.SliderInt('Melee range', cfg.combat.meleeRange, 5, 60, '%d ft')
+    imgui.TextWrapped('MQ2Bot moves within melee reach of the NPC. Set a timed warp fallback under Navigation.')
     imgui.TextWrapped('Configure combat actions, casting range and burns under Rotation. Change recovery and pull limits under Readiness.')
     imgui.Text('Rotation - %s',cfg.rotation.enabled and state.rotationStatus or 'Off')
 
@@ -178,7 +186,8 @@ local function drawCampTab(state, cfg)
         end
     end
     imgui.SeparatorText('Hunting area')
-    camp.radius = imgui.SliderInt('Camp radius', camp.radius, 10, 500, '%d ft')
+    camp.radius = huntRadius('Camp radius', camp.radius, 10)
+    imgui.TextDisabled('Ctrl-click the radius to enter up to 10,000 ft.')
     camp.height = imgui.SliderInt('Max height difference', camp.height, 1, 300, '%d ft')
     imgui.TextWrapped('Both limits are measured from camp. Looting stays inside this area and also uses the corpse radius.')
     cfg.combat.enabled = imgui.Checkbox('Enable combat module', cfg.combat.enabled)
@@ -202,6 +211,18 @@ local function drawNavTab(state, cfg)
     imgui.Spacing()
 
     cfg.nav.stuckTimeout = imgui.SliderInt('Nav stuck timeout', cfg.nav.stuckTimeout, 1, 30, '%d s')
+    imgui.SeparatorText('Melee recovery')
+    cfg.nav.warpOnStall = imgui.Checkbox('Warp if melee stalls', cfg.nav.warpOnStall)
+    local seconds = imgui.SliderInt('Warp delay', cfg.nav.warpDelay, 3, 60, '%d s')
+    cfg.nav.warpDelay = math.max(3, math.min(60, seconds))
+    imgui.TextWrapped('With normal Nav movement, try one warp to the same NPC if the approach stalls, sight stays blocked or melee makes no HP progress. Looting and camp returns stay on Nav.')
+    if cfg.nav.warpOnStall then
+        if cfg.nav.useWarp then
+            imgui.TextWrapped('Turn off Use MQ2RWarp above for Nav with a timed fallback.')
+        elseif not Nav.isAvailable(true) then
+            imgui.TextColored(1, 0.8, 0.35, 1, 'Fallback unavailable - load MQ2RWarp.')
+        end
+    end
     imgui.SeparatorText('Waypoints (not implemented)')
     cfg.nav.enabled = imgui.Checkbox('Enable waypoint module', cfg.nav.enabled)
     cfg.nav.waypointFile = imgui.InputText('Waypoint file', cfg.nav.waypointFile)

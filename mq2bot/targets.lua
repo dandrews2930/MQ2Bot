@@ -32,7 +32,11 @@ function M.allowed(state, cfg, spawn)
     return true
 end
 
-function M.find(state, cfg, adds)
+-- Limit ordinary searches per tick. Never retain a dynamic Nth-nearest
+-- spawn between ticks. Attacker searches stay immediate and independent.
+local SCAN_BATCH = 40
+
+function M.find(state, cfg, adds, scan)
     local search
     if cfg.camp.enabled then
         search = Camp.search(cfg, adds)
@@ -42,20 +46,41 @@ function M.find(state, cfg, adds)
         search = ('npc radius %d zradius %d targetable'):format(cfg.combat.targetRadius, cfg.combat.targetZRadius)
     end
     if not search then return end
-    local firstId, firstName
-    local total = tonumber(T.SpawnCount(search)()) or 0
-    M.lastScan = {total = total, reason = nil}
-    for i=1,total do
-        local spawn = T.NearestSpawn(i .. ',' .. search)
+    if not scan or scan.search ~= search or mq.gettime() - scan.at > 1000 then
+        scan = {search=search, total=tonumber(T.SpawnCount(search)()) or 0, index=1}
+    end
+    M.lastScan = scan
+    local last = adds and scan.total or math.min(scan.total, scan.index + SCAN_BATCH - 1)
+    for i=scan.index,last do
+        local id = tonumber(T.NearestSpawn(i .. ',' .. search).ID()) or 0
+        if id <= 0 then
+            -- The list shrank, or SpawnCount included a spawn past 10,000 ft.
+            scan.total = i - 1
+            break
+        end
+        local spawn = T.Spawn(id)
         local okSpawn, why = M.allowed(state, cfg, spawn)
-        if not okSpawn and not M.lastScan.reason then M.lastScan.reason = why end
+        if not okSpawn and not scan.reason then scan.reason = why end
         if okSpawn then
-            local id, name = tonumber(spawn.ID()), spawn.CleanName() or 'unknown'
-            if adds or not cfg.mobs.preferNamed or spawn.Named() then return id, name end
-            if not firstId then firstId, firstName = id, name end
+            if adds or not cfg.mobs.preferNamed or spawn.Named() then
+                return id, spawn.CleanName() or 'unknown'
+            end
+            scan.first = scan.first or id
         end
     end
-    return firstId, firstName
+    if last < scan.total then
+        scan.index, scan.at = last + 1, mq.gettime()
+        return nil, nil, scan
+    end
+    if scan.first then
+        -- The nearest ordinary candidate can move or die during a named search.
+        local spawn = T.Spawn(scan.first)
+        if M.allowed(state, cfg, spawn) and (cfg.camp.enabled or
+                ((tonumber(spawn.Distance3D()) or math.huge) <= cfg.combat.targetRadius
+                and (tonumber(T.SpawnCount(search .. ' id ' .. scan.first)()) or 0) > 0)) then
+            return scan.first, spawn.CleanName() or 'unknown'
+        end
+    end
 end
 
 function M.skip(state, cfg, target, reason)

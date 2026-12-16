@@ -110,13 +110,56 @@ end
 local function abandon(state, cfg, target, reason)
     setAttack(false)
     stopApproach()
-    runtime.orders, runtime.health = nil, nil
+    runtime.orders, runtime.fight = nil, nil
     runtime.facedTargetId, runtime.ownedTargetId = 0, 0
     Targets.skip(state, cfg, target, reason)
     if tonumber(mq.TLO.Target.ID()) == target.id then mq.cmd('/target clear') end
 end
 
-local function approach(state, cfg, target, range, now)
+-- Only the controller can move. The chat handlers record a server refusal
+-- for the current melee engagement, even if the client reports clear sight.
+function M.blockedSwing()
+    local fight = runtime.fight
+    if fight and runtime.attacking and tonumber(mq.TLO.Target.ID()) == fight.id then
+        fight.refused = mq.gettime()
+    end
+end
+
+local function fallbackDelay(cfg, fight)
+    if cfg.nav.warpOnStall and not cfg.nav.useWarp and not fight.ranged
+            and not fight.warped and Nav.isAvailable(true) then
+        return math.max(3, math.min(60, tonumber(cfg.nav.warpDelay) or 8)) * 1000
+    end
+end
+
+-- Both the approach and the first swings can stall. Keep one allowance
+-- across the transition, and verify arrival on subsequent controller ticks.
+local function fallback(state, cfg, target, now, reason)
+    local t = mq.TLO
+    if t.Me.Casting() or t.Window('LootWnd').Open() or t.Window('ConfirmationDialogBox').Open()
+            or (tonumber(t.Cursor.ID()) or 0) > 0 or state.transfer
+            or (Nav.inUse() and not Nav.isActive('combat')) then
+        return false
+    end
+    if tonumber(t.Target.ID()) ~= target.id or not Targets.allowed(state, cfg, t.Target) then return false end
+    Nav.stopMovement('combat')
+    -- Let an asynchronous /nav stop finish before issuing /warp.
+    if Nav.inUse() then return true end
+    runtime.approach = nil
+    local ok, err = Nav.moveToSpawn(target.id, 1, 'combat', true)
+    if not ok then
+        abandon(state, cfg, target, err)
+        return true
+    end
+    local fight = runtime.fight
+    fight.warped, fight.confirm, fight.refused = true, now + NAV_GRACE_MS, nil
+    fight.hp, fight.stepUntil, runtime.facedTargetId = nil, nil, 0
+    state.modules.combat.status = 'Checking warp to ' .. target.name
+    state.addLog('warn', 'Melee warp to ' .. target.name .. ' - ' .. reason)
+    return true
+end
+
+local function approach(state, cfg, target, range, now, blocked)
     local warp = cfg.nav.useWarp
     local trip = runtime.approach
     if trip and (trip.id ~= target.id or trip.warp ~= warp) then
@@ -124,36 +167,56 @@ local function approach(state, cfg, target, range, now)
         return
     end
     if not trip then
-        trip = {id = target.id, warp = warp, requested=now}
+        trip = {id=target.id, warp=warp, requested=now, tight=blocked}
         runtime.approach = trip
     end
+    local delay = fallbackDelay(cfg, runtime.fight)
     if trip.started then
         if warp then
             if now - trip.started >= NAV_GRACE_MS then
                 return abandon(state, cfg, target, 'Warp did not reach target')
             end
-        elseif now - trip.started >= NAV_GRACE_MS and not Nav.isActive('combat') then
-            return abandon(state, cfg, target, 'Navigation ended out of range')
-        elseif target.distance < trip.best - 2 then
-            trip.best, trip.progress = target.distance, now
-        elseif now - trip.progress >= cfg.nav.stuckTimeout * 1000 or now - trip.started > 60000 then
-            return abandon(state, cfg, target, 'No progress approaching mob')
+        else
+            -- A long run can take minutes. Only time the lack of progress.
+            Nav.trackTravel(trip, target.distance, now)
+            local idle = now - trip.progress
+            local ended = now - trip.started >= NAV_GRACE_MS and not Nav.isActive('combat')
+            local stalled = idle >= cfg.nav.stuckTimeout * 1000
+            if delay and idle >= delay and fallback(state, cfg, target, now,
+                    blocked and 'Line of sight blocked' or 'Approach stalled') then return end
+            if not trip.tight and (blocked or ended or (idle >= 1500 and target.distance <= range + 10)) then
+                -- The mesh may have reached its old stop distance on the
+                -- wrong side of a tree. Repath once to the NPC itself.
+                Nav.stopMovement('combat')
+                trip.tight, trip.started = true, nil
+            elseif (ended or stalled) and (not delay or idle >= delay) then
+                return abandon(state, cfg, target, blocked and 'Line of sight blocked'
+                    or (ended and 'Navigation ended out of range' or 'No progress approaching mob'))
+            end
         end
-    elseif now >= (trip.retry or 0) then
-        local ok, err = Nav.moveToSpawn(target.id, math.max(3, range - NAV_MARGIN), 'combat', warp)
+    end
+    -- A nearby obstructed NPC can still be recovered without a usable
+    -- mesh. Never substitute a cross-zone warp for missing navigation.
+    local closeFallback = delay and target.distance <= range + 10 and not Nav.ready(false)
+    if closeFallback and now - trip.requested >= delay
+            and fallback(state, cfg, target, now, 'No local Nav route') then return end
+    if not trip.started and now >= (trip.retry or 0) then
+        local stop = trip.tight and 1 or math.max(1, range - NAV_MARGIN)
+        local ok, err = Nav.moveToSpawn(target.id, stop, 'combat', warp)
         if ok then
             trip.started, trip.error = now, nil
-            trip.progress, trip.best = now, target.distance
+            if not warp then Nav.trackTravel(trip, target.distance, now) end
         else
-            if now - trip.requested >= math.max(5,cfg.nav.stuckTimeout)*1000 then
+            local limit = math.max(5,cfg.nav.stuckTimeout)*1000
+            if now - trip.requested >= math.max(limit, closeFallback and delay or 0) then
                 return abandon(state, cfg, target, err)
             end
             if trip.error ~= err then state.addLog('warn', err) end
             trip.retry, trip.error = now + 2000, err
         end
     end
-    state.modules.combat.status = ('%s - %s (%.1f ft)'):format(
-        target.name, trip.error or (warp and 'Warping' or 'Approaching'), target.distance)
+    local action = trip.error or (warp and 'Warping' or (blocked and 'Sight blocked, closing in' or 'Approaching'))
+    state.modules.combat.status = ('%s - %s (%.1f ft)'):format(target.name, action, target.distance)
 end
 
 -- Never enqueue a timed chat command. Check the same living NPC and the
@@ -182,53 +245,95 @@ local function orderBots(state, cfg, target, now, ranged)
 end
 
 local function engageTarget(state, cfg, target, now)
-    local range = math.max(5, tonumber(cfg.combat.meleeRange) or 15)
+    local ranged = cfg.rotation.enabled and cfg.rotation.ranged
     local maxRange = number(function() return mq.TLO.Target.MaxRangeTo() end, 0)
-    if maxRange > range then
-        range = maxRange
-    end
-    local ranged=cfg.rotation.enabled and cfg.rotation.ranged
-    if ranged then range=cfg.rotation.range end
-
+    local range = ranged and cfg.rotation.range or Nav.meleeRange(cfg, maxRange)
     local distance = target.distance
-    if distance <= range + RANGE_BUFFER and (runtime.attacking or distance <= range) then
-        local hp = runtime.health
-        local timeout = cfg.mobs.noDamageSeconds
-        if not hp or hp.id ~= target.id or target.hp < hp.best then
-            runtime.health = {id=target.id, best=target.hp, since=now}
-        elseif timeout > 0 and now - hp.since >= timeout * 1000 then
-            return abandon(state, cfg, target, 'No decrease in target HP')
-        end
-        Session.track(state, target, now)
-    else
-        runtime.health = nil
-    end
-    if distance <= range then
-        -- Remember when a warp/nav approach finished so orderBots can delay.
-        if runtime.approach then runtime.arrived = {id = target.id, at = now} end
+    local fight = runtime.fight
+    if not fight or fight.id ~= target.id or fight.name ~= target.name or fight.ranged ~= ranged then
         stopApproach()
-        setAttack(not ranged)
-        orderBots(state, cfg, target, now, ranged)
-
-        if runtime.facedTargetId ~= target.id then
-            mq.cmd('/face')
-            runtime.facedTargetId = target.id
+        fight = {id=target.id, name=target.name, ranged=ranged}
+        runtime.fight, runtime.facedTargetId, runtime.arrived = fight, 0, nil
+    end
+    local near = distance <= range + RANGE_BUFFER
+    local blocked = not ranged and near and boolean(function() return mq.TLO.Target.LineOfSight() end, true)==false
+    if fight.confirm then
+        if blocked or distance > math.min(3, range) then
+            if now >= fight.confirm then
+                abandon(state, cfg, target, 'Melee warp did not reach a clear position')
+            end
+            return
         end
-        Rotation.tick(state,cfg,target,now)
-        state.modules.combat.status = string.format('%s %d%% (%.1f)', target.name, target.hp, distance)
-    elseif runtime.attacking and distance <= range + RANGE_BUFFER then
-        -- Keep attacking through small distance changes instead of toggling
-        -- attack and navigation every tick.
-        state.modules.combat.status = string.format('%s %d%% (%.1f)', target.name, target.hp, distance)
-    else
-        setAttack(false)
+        fight.confirm = nil
+        runtime.arrived = {id=target.id, at=now}
+    end
 
-        if cfg.rotation.enabled and mq.TLO.Me.Casting() then
-            state.modules.combat.status='Finishing cast'
+    -- Keep the small movement buffer only inside the NPC's actual reach.
+    local hold = near and runtime.attacking and fight.hp and (maxRange <= 0 or distance < maxRange)
+    if blocked or (distance > range and not hold) then
+        if fight.stepUntil then stopApproach() end
+        fight.hp, fight.stepUntil, fight.refused = nil, nil, nil
+        setAttack(false)
+        if mq.TLO.Me.Casting() then
+            state.modules.combat.status = 'Finishing cast'
         else
-            approach(state, cfg, target, range, now)
+            approach(state, cfg, target, range, now, blocked)
+        end
+        return
+    end
+
+    if runtime.approach then
+        runtime.arrived = {id=target.id, at=now}
+        stopApproach()
+        runtime.facedTargetId = 0
+    end
+    Session.track(state, target, now)
+    local hp = fight.hp
+    local refused = fight.refused and now - fight.refused < 3000
+    if not hp or (target.hp < hp.best and not refused) then
+        hp = {best=target.hp, since=now}
+        fight.hp = hp
+        if fight.stepUntil then fight.stepUntil = now end
+    end
+    local idle = now - hp.since
+    local delay = fallbackDelay(cfg, fight)
+    if delay and idle >= delay and fallback(state, cfg, target, now, 'No melee progress') then return end
+    local timeout = cfg.mobs.noDamageSeconds
+    if timeout > 0 and idle >= timeout * 1000 and (not delay or idle >= delay) then
+        return abandon(state, cfg, target, 'No decrease in target HP')
+    end
+
+    -- Attack being on does not guarantee the server accepts our swings.
+    -- Re-face and briefly step closer once, preserving pending bot orders.
+    if not ranged and not cfg.nav.useWarp and not fight.stepped and not fight.warped
+            and (refused or idle >= 2500) and not mq.TLO.Me.Casting() then
+        fight.stepped, runtime.facedTargetId = true, 0
+        if distance > 3 and Nav.moveToSpawn(target.id, 1, 'combat', false) then
+            fight.stepUntil = now + 2000
         end
     end
+    if fight.stepUntil and (distance <= 3 or now >= fight.stepUntil or cfg.nav.useWarp) then
+        stopApproach()
+        fight.stepUntil, runtime.facedTargetId = nil, 0
+    end
+    -- EQ can switch attack off itself when the previous add dies.
+    if not ranged and runtime.attacking and mq.TLO.Me.Combat()==false
+            and now >= (fight.retryAttack or 0) then
+        runtime.attacking = false
+        fight.retryAttack = now + 2000
+    end
+    setAttack(not ranged)
+    if runtime.facedTargetId ~= target.id then
+        mq.cmd('/face')
+        runtime.facedTargetId = target.id
+    end
+    if fight.stepUntil then
+        state.modules.combat.status = 'Closing in on ' .. target.name
+        return
+    end
+    orderBots(state, cfg, target, now, ranged)
+    Rotation.tick(state,cfg,target,now)
+    state.modules.combat.status = string.format('%s %d%% (%.1f)', target.name, target.hp, distance)
 end
 
 function M.start(state, cfg)
@@ -251,7 +356,7 @@ function M.tick(state, cfg)
     local ranged=cfg.rotation.enabled and cfg.rotation.ranged
     if not camping and Camp.returning() then Camp.stop() end
     if ranged and not Rotation.hasActions(cfg.rotation,state) then
-        runtime.orders,runtime.health=nil,nil
+        runtime.orders,runtime.fight=nil,nil
         setAttack(false)
         stopApproach()
         Camp.stop()
@@ -262,7 +367,7 @@ function M.tick(state, cfg)
         return
     end
     if state.lootBusy or state.maintenance then
-        runtime.orders, runtime.health = nil, nil
+        runtime.orders, runtime.fight = nil, nil
         setAttack(false)
         stopApproach()
         state.modules.combat.status = state.autoMem and state.buildStatus
@@ -274,12 +379,13 @@ function M.tick(state, cfg)
         state.rotationStatus=cfg.rotation.enabled and 'Waiting for target' or 'Off'
     end
     local adds = state.addCount > 0 and (cfg.mobs.manageAdds or state.atLimit)
+    if target or adds or not cfg.combat.autoTarget then runtime.scan = nil end
     local auto = cfg.combat.autoTarget and cfg.combat.assistName == ''
     if target and not target.dead and target.type == 'NPC' then
         local ok, reason = Targets.allowed(state, cfg, mq.TLO.Target)
         -- A hold also covers /assist results and a pull already in transit.
         local established=runtime.facedTargetId==target.id and
-            (runtime.attacking or (ranged and runtime.health and runtime.health.id==target.id))
+            (runtime.attacking or (ranged and runtime.fight and runtime.fight.hp and runtime.fight.id==target.id))
         if ok and state.hold and not established then
             local attacker=state.addCount>0 and
                 (tonumber(mq.TLO.SpawnCount('npc xtarhater id '..target.id)()) or 0)>0
@@ -288,7 +394,7 @@ function M.tick(state, cfg)
         if not ok then
             setAttack(false)
             stopApproach()
-            runtime.health, runtime.orders = nil, nil
+            runtime.fight, runtime.orders = nil, nil
             if runtime.ownedTargetId == target.id or runtime.facedTargetId == target.id
                     or cfg.combat.assistName ~= '' or auto then
                 mq.cmd('/target clear')
@@ -302,7 +408,8 @@ function M.tick(state, cfg)
             local id, name = Targets.find(state,cfg,true)
             if not id or id ~= target.id then
                 stopApproach()
-                runtime.orders = nil
+                runtime.orders, runtime.fight = nil, nil
+                setAttack(false)
                 if id then
                     mq.cmdf('/target id %d', id)
                     runtime.ownedTargetId = id
@@ -314,7 +421,7 @@ function M.tick(state, cfg)
             end
         end
     end
-    if not target or target.dead or target.type ~= 'NPC' then runtime.health = nil end
+    if not target or target.dead or target.type ~= 'NPC' then runtime.fight = nil end
     if runtime.orders and (not cfg.combat.useBots or not target or target.dead
             or target.type ~= 'NPC' or target.id ~= runtime.orders.id) then
         runtime.orders = nil
@@ -401,8 +508,12 @@ function M.tick(state, cfg)
     local mayHunt = cfg.combat.assistName == '' or not runtime.assistTried
     if mayHunt and cfg.combat.autoTarget and now >= runtime.nextAcquireAt then
         runtime.nextAcquireAt = now + ACQUIRE_INTERVAL
-        local id, name = Targets.find(state, cfg, false)
-        if id then
+        local id, name, pending = Targets.find(state, cfg, false, runtime.scan)
+        runtime.scan = pending
+        if pending then
+            runtime.nextAcquireAt = now
+            state.modules.combat.status = ('Checking NPCs %d / %d'):format(pending.index-1, pending.total)
+        elseif id then
             mq.cmdf('/target id %d', id)
             runtime.ownedTargetId = id
             state.modules.combat.status = 'Targeting ' .. name
@@ -433,7 +544,7 @@ end
 function M.stop(state)
     state.rotationStatus='Idle'
     Camp.stop()
-    runtime.orders = nil
+    runtime.orders, runtime.fight = nil, nil
     setAttack(false)
     stopApproach()
     runtime.ownedTargetId = 0

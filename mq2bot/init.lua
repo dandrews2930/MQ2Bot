@@ -9,6 +9,7 @@ local mq = require('mq')
 local Config = require('config')
 local State = require('state')
 local Bot = require('bot')
+local Combat = require('combat')
 local UI = require('ui')
 local Camp = require('camp')
 local Session = require('session')
@@ -147,6 +148,9 @@ end
 mq.event('MQ2BotDeath', 'You have been slain by #*#', died)
 mq.event('MQ2BotDied', 'You died.', died)
 mq.event('MQ2BotSlain', 'You have slain #1#!', function(_, name) Session.slain(State,name) end)
+mq.event('MQ2BotSight', 'You cannot see your target#*#', Combat.blockedSwing)
+mq.event('MQ2BotSightAlt', "You can't see your target#*#", Combat.blockedSwing)
+mq.event('MQ2BotReach', 'Your target is too far away#*#', Combat.blockedSwing)
 
 -- Rendering is registered separately from the controller loop. Do not call
 -- mq.delay or blocking game actions from inside this callback.

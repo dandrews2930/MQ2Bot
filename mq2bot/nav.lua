@@ -11,6 +11,31 @@ local M = {
 
 local routeOwner
 
+-- MaxRangeTo is the outer limit of our reach on this NPC. Leave a foot
+-- inside the hitbox and never override a closer user setting.
+function M.meleeRange(cfg, reported)
+    local desired = math.max(5, tonumber(cfg.combat.meleeRange) or 15)
+    local reach = tonumber(reported) or 0
+    if reach <= 0 then return desired end
+    return math.min(desired, math.max(1, reach - 1))
+end
+
+-- Nav may initially move sideways or away to go around an obstacle.
+-- Keep a limit on circling without getting any closer to the destination.
+function M.trackTravel(trip, distance, now, here)
+    local me = mq.TLO.Me
+    local x = here and here.x or tonumber(me.X())
+    local y = here and here.y or tonumber(me.Y())
+    local z = here and here.z or tonumber(me.Z())
+    if not trip.best or distance < trip.best - 2 then
+        trip.best, trip.closer, trip.progress = distance, now, now
+    end
+    if x and y and z and (not trip.x or (x-trip.x)^2 + (y-trip.y)^2 + (z-trip.z)^2 >= 4) then
+        trip.x, trip.y, trip.z = x, y, z
+        if now - trip.closer < 60000 then trip.progress = now end
+    end
+end
+
 local function boolValue(fn, default)
     local ok, value = pcall(fn)
     if not ok or value == nil then

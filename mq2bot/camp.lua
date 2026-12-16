@@ -130,9 +130,10 @@ function M.search(cfg, hostilesOnly)
     -- MQ's initial search is player-relative. Include the far side of camp,
     -- then reject candidates outside the fixed circle, including nearer ones.
     local offset = math.sqrt((here.x-p.x)^2 + (here.y-p.y)^2)
+    local height = math.abs(here.z-p.z) + cfg.camp.height
+    local reach = math.sqrt((offset + cfg.camp.radius)^2 + height^2)
     local search = ('npc targetable%s radius %d zradius %d'):format(
-        hostilesOnly and ' xtarhater' or '', math.ceil(offset + cfg.camp.radius + 1),
-        math.ceil(math.abs(here.z-p.z) + cfg.camp.height + 1))
+        hostilesOnly and ' xtarhater' or '', math.ceil(reach + 1), math.ceil(height + 1))
     return search
 end
 
@@ -166,15 +167,17 @@ function M.returnHome(state, cfg, now)
         end
         local ok, reason = Nav.returnToCamp(point, warp)
         if not ok then return 'Return to camp - ' .. reason end
-        trip = {point=point, warp=warp, start=now, progress=now, last=here}
+        trip = {point=point, warp=warp, start=now}
+        Nav.trackTravel(trip, dist, now, here)
     elseif warp then
         if now - trip.start > 3000 then return failed(state, 'Camp warp failed') end
-    elseif now - trip.start > 60000 or (now - trip.start > 1200 and not Nav.isActive('camp')) then
+    elseif now - trip.start > 1200 and not Nav.isActive('camp') then
         return failed(state, 'Camp route ended early')
-    elseif distance(trip.last, here) >= 2 then
-        trip.progress, trip.last = now, here
-    elseif now - trip.progress > cfg.nav.stuckTimeout * 1000 then
-        return failed(state, 'Stuck returning to camp')
+    else
+        Nav.trackTravel(trip, dist, now, here)
+        if now - trip.progress > cfg.nav.stuckTimeout * 1000 then
+            return failed(state, 'Stuck returning to camp')
+        end
     end
     return ('Returning to camp (%.1f ft)'):format(dist)
 end

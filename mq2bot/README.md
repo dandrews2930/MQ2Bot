@@ -1,4 +1,4 @@
-# MQ2Bot 1.2.0
+# MQ2Bot 1.2.1
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -110,7 +110,8 @@ In **Mobs**, select an NPC, click **Use target**, then choose **Hunt** or **Igno
 - Set either level limit to zero to disable it. **Named only** requires a named NPC. **Prefer named mobs** prioritizes named NPCs among eligible fresh pulls. Otherwise the nearest eligible candidate wins.
 - Ignore, level, named-only, list and camp restrictions apply even to assisted targets, selected NPCs and attackers. A Hunt rule still has to pass the other checks.
 - **Prioritize attackers before new pulls** starts enabled. With auto-target on and the assist name blank, the bot finishes a fight already in melee range, then handles eligible attackers from the extended target list. An incoming attacker can interrupt an approach, looting or a camp return. Excluded attackers hold new pulls. Check extended targets if the bot keeps waiting.
-- A stalled approach stops after the **No movement** interval, initially 5 seconds. The timer resets when the distance to the mob improves by more than two feet. Long detours may need a higher setting. A failed warp has a three-second arrival check.
+- Melee uses the closer of **Melee range** and one foot inside the NPC's reported hit range. MQ2Bot checks line of sight and tries a closer Nav route when blocked. Server messages about blocked sight or being too far away can trigger a step forward and another turn toward the NPC.
+- **No movement** starts at 5 seconds. The timer resets as the character moves or gets closer to the NPC. Nav has up to a minute to detour without getting closer. Progressing approaches and camp returns can take longer than a minute.
 - **No HP progress** initially skips an engaged NPC after 45 seconds without a new low HP percentage. Set it to zero for fights with long immunity phases. A temporary skip lasts 60 seconds by default and applies to that spawn. Click **Clear temporary skips** to retry sooner.
 
 ## Death and resurrection
@@ -125,7 +126,9 @@ To keep multiple locations, click **Set Camp Here**, set the radius and height, 
 
 Camp mode is optional and starts off. To hunt around a fixed spot, stand there and open **Camp**. Click **Set Camp Here**, choose **Camp radius** and **Max height difference**, then enable **Combat** and **Auto-target nearby enemies**. If you set an assist name, the bot tries that first. With auto-target enabled, an unanswered assist falls back to a local search. Clear the name to hunt directly. Click **Save settings** to remember the camp and **Start** to begin.
 
-The default hunting area extends 100 feet horizontally and 50 feet above or below the saved position. Both limits stay fixed as you move. Camp limits replace the normal target search distances and apply to assisted targets, manual selections and attackers. If a mob leaves the area, MQ2Bot stops its chase, melee and pending bot orders. The limits apply to targets and corpses, not every step of a navigation path. EQEmu bots may continue an earlier order independently.
+Ctrl-click **Combat → Target search radius** or **Camp → Camp radius** to enter a distance up to **10,000 feet**. The default stays at 100 feet. Height limits, mob filters and the separate corpse search radius still apply. The bot checks large lists of NPCs in batches so an incoming attacker can interrupt the search. The radar shows a limited number of markers even when the hunt covers a whole zone.
+
+The default camp extends 50 feet above or below the saved position. Both limits stay fixed as you move. Camp limits replace the normal target search distances and apply to assisted targets, manual selections and attackers. If a mob leaves the area, MQ2Bot stops its chase, melee and pending bot orders. The limits apply to targets and corpses. Individual steps of a navigation path can leave the area. EQEmu bots may continue an earlier order independently.
 
 After each fight, the bot checks for loot if enabled. Corpses must be inside both the camp boundary and the normal loot search area. The character then returns within five feet of the saved position using the selected movement mode. The bot waits and checks for respawns automatically. An attacker inside the area can interrupt the return. If a return stalls, the bot holds new pulls. Pause and resume to retry after resolving the issue.
 
@@ -134,6 +137,10 @@ The saved point includes the character, server, zone and instance. A mismatch bl
 ## Movement and bot toggles
 
 Find **Use MQ2RWarp** in **Navigation** and **Use EQEmu bots** in **Combat** or **Bots**. In Classic both appear above the tabs. They start off and work independently. Select **Settings → Save settings** or use `/mq2bot save` to keep your choices across restarts.
+
+**Warp if melee stalls** starts off. For normal Nav with a fallback, load MQ2RWarp, leave **Use MQ2RWarp** off, enable **Navigation → Warp if melee stalls** and choose a **Warp delay** of 3 to 60 seconds. The default is 8 seconds. Click **Save settings**. This applies to melee only. Ranged rotations, loot and camp returns keep their usual movement.
+
+When an approach stalls, sight stays blocked or the target's HP fails to drop, MQ2Bot can send one `/warp target` per engagement. It checks the same living NPC and your filters again before moving. An available fallback gets its full delay even with a shorter **No movement** or **No HP progress** timeout. After a warp, MQ2Bot allows three seconds to confirm a clear position close to the NPC before skipping it. Watch **Session** for the reason. On slow fights or long immunity phases, raise the delay or leave the fallback off. Setting **No HP progress** to zero disables the HP skip only.
 
 **Use MQ2RWarp** changes movement for both the combat and looting modules, even if the waypoint module is off. When a target is out of range, the script checks its ID and type, sends `/warp target` once and checks the distance again before attacking or looting. It requires the MQ2RWarp plugin. If the plugin is missing, the script warns you and stays in place. Nearby targets remain usable. Switch this off to use MQ2Nav. Switching modes cancels the script's own active route.
 

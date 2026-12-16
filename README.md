@@ -1,6 +1,8 @@
-# MQ2Bot 1.2.0
+# MQ2Bot 1.2.1
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Hunting and melee recovery** support searches up to 10,000 feet from you or your camp. MQ2Bot checks melee reach and line of sight, then tries a closer Nav route when blocked. For an optional one-time warp per stalled engagement, leave **Use MQ2RWarp** off and enable **Navigation → Warp if melee stalls**. The delay defaults to 8 seconds.
 
 **Bot hotbar and raid tools** let you send orders, search your client's spells and disciplines by name, pin a button for all spawned bots, a class or one bot, and plan raid groups. Use `/mq2bot bar` for the compact window or `/mq2bot bots` for the editor. Existing EmuBot layouts and gear records are optional read-only sources.
 

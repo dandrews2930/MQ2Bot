@@ -41,6 +41,10 @@ local function snapshot(cfg)
         p.thp=read(function() return t.PctHPs() end)
         p.tlevel=read(function() return t.Level() end)
         p.range=tonumber(read(function() return t.Distance3D() end) or '')
+        if p.kind=='NPC' then
+            p.reach=read(function() return t.MaxRangeTo() end)
+            p.blocked=read(function() return t.LineOfSight() end)==false
+        end
     end
     local count=tonumber(read(function() return T.Group.Members() end) or 0) or 0
     for i=1,min(5,count) do
@@ -105,7 +109,8 @@ end
 local function targetLine(p,cfg)
     if not p.target then return 'No target selected' end
     local kind=p.kind
-    if p.range and kind=='NPC' and p.range<=cfg.combat.meleeRange then kind='Melee range' end
+    if p.blocked then kind='Sight blocked'
+    elseif p.range and kind=='NPC' and p.range<=Nav.meleeRange(cfg,p.reach) then kind='Melee range' end
     return kind..(p.range and ('  /  %.0f ft'):format(p.range) or '')
 end
 local roles={CLR='shield',PAL='shield',DRU='Buffs',SHM='Buffs',WIZ='AA',MAG='AA',ENC='Spell',NEC='Spell',

@@ -4,7 +4,7 @@
 
 local mq = require('mq')
 
-local M = {}
+local M = {maxHuntRadius=10000}
 local legacy = 'mq2bot/settings.lua'
 
 -- Encode separators and punctuation to avoid path and name collisions.
@@ -75,6 +75,8 @@ function M.defaults()
         nav = {
             enabled = false,
             useWarp = false,
+            warpOnStall = false,
+            warpDelay = 8,
             followDistance = 20,
             waypointFile = '',
             stuckTimeout = 5,
