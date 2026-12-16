@@ -7,6 +7,8 @@ local T = mq.TLO
 local M = { id = 'loot', label = 'Looting' }
 local RANGE = 12
 local RETRY_MS = 60000
+local JOB_TIMEOUT_MS = 45000     -- hard cap for one corpse, whatever it is waiting on
+local STUCK_WINDOW_MS = 10000    -- loot window, dialog or cursor item left with no job
 local run
 
 local function position(spawn)
@@ -28,6 +30,16 @@ local function ownWindow(job)
         and tonumber(T.Corpse.ID()) == job.id
 end
 
+-- Close whatever loot UI is open so a stuck corpse cannot freeze the bot.
+local function closeWindows()
+    if T.Window('ConfirmationDialogBox').Open() then
+        mq.cmd('/nomodkey /notify ConfirmationDialogBox No_Button leftmouseup')
+    end
+    if T.Window('LootWnd').Open() then
+        mq.cmd('/nomodkey /notify LootWnd LW_DoneButton leftmouseup')
+    end
+end
+
 local function release(job)
     Nav.stopMovement('loot')
     if not job then return end
@@ -46,12 +58,14 @@ local function interrupt(state)
     run.job, run.queue, run.origin = nil, nil, nil
     run.nextScan = 0
     state.lootBusy = false
+    state.lootCorpse = nil
 end
 
 local function finish(state, now, err)
     state.transfer = false
     local job = run.job
     release(job)
+    state.lootCorpse = nil
     run.visited[job.id] = err and now + RETRY_MS or math.huge
     if err then state.addLog('warn', 'Skipping corpse ' .. job.id .. ' - ' .. err) end
     run.job = nil
@@ -200,6 +214,7 @@ end
 function M.start(state)
     run = { visited = {}, nextScan = 0, waitUntil = 0, zone = T.Zone.ID() }
     state.lootBusy = false
+    state.lootCorpse = nil
     state.modules.loot.status = 'Ready'
 end
 
@@ -246,16 +261,40 @@ function M.tick(state, cfg)
         status.status = 'Waiting for area to settle'
         return
     end
-    if run.job then return step(state, cfg, now) end
+    if run.job then
+        if now - (run.job.startedAt or now) > JOB_TIMEOUT_MS then
+            -- Nothing above ever gives up forever on its own (a dialog, a
+            -- window that never fills, a corpse that will not open). Close
+            -- the UI, skip this corpse and retry it later.
+            closeWindows()
+            return finish(state, now, ('Timed out after %d seconds'):format(JOB_TIMEOUT_MS / 1000))
+        end
+        return step(state, cfg, now)
+    end
     if state.lootRescan then
         run.visited, run.queue, run.nextScan = {}, nil, 0
         state.lootRescan = false
     end
-    if T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
-            or (tonumber(T.Cursor.ID()) or 0) > 0 then
+    local blocked = T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
+        or (tonumber(T.Cursor.ID()) or 0) > 0
+    if blocked then
+        -- No job is active, so nothing here should be open. If it stays that
+        -- way, clear it instead of waiting forever.
+        run.stuckSince = run.stuckSince or now
+        if now - run.stuckSince >= STUCK_WINDOW_MS then
+            run.stuckSince = now
+            if T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open() then
+                closeWindows()
+                state.addLog('warn', 'Closed a loot window that was stuck open')
+            else
+                mq.cmd('/autoinv')
+                state.addLog('warn', 'Moved a stuck cursor item to your inventory')
+            end
+        end
         status.status = 'Waiting for window, cursor or cast'
         return
     end
+    run.stuckSince = nil
     if T.Me.Casting() then
         if cfg.loot.ignoreCombat and liveTarget then state.lootBusy = false end
         status.status = 'Waiting for cast to finish'
@@ -273,7 +312,8 @@ function M.tick(state, cfg)
     if run.queue then
         local nextId = table.remove(run.queue, 1)
         if nextId then
-            run.job = {id = nextId}
+            run.job = {id = nextId, startedAt = now}
+            state.lootCorpse = nextId
             -- Give the combat module one tick to release its own attack.
             if cfg.loot.ignoreCombat and cfg.combat.enabled and T.Me.Combat() then return end
             return step(state, cfg, now)

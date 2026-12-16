@@ -374,6 +374,12 @@ function M.tick(state, cfg)
             or (state.maintenance and 'Preparing group or buffs' or 'Waiting for looting')
         return
     end
+    -- The looter owns this corpse. Clearing or retargeting it here would close
+    -- its loot window and leave the looter waiting on a target that never returns.
+    if state.lootCorpse and tonumber(mq.TLO.Target.ID()) == state.lootCorpse then
+        state.modules.combat.status = 'Waiting for looting'
+        return
+    end
     local target = readTarget()
     if not target or target.dead or target.type~='NPC' then
         state.rotationStatus=cfg.rotation.enabled and 'Waiting for target' or 'Off'

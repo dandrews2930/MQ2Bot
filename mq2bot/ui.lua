@@ -151,7 +151,7 @@ local function drawCombatTab(state, cfg)
     else
         cfg.combat.targetRadius = huntRadius('Target search radius', cfg.combat.targetRadius, 20)
         imgui.TextDisabled('Ctrl-click the radius to enter up to 10,000 ft.')
-        cfg.combat.targetZRadius = imgui.SliderInt('Target search Z radius', cfg.combat.targetZRadius, 10, 500, '%d ft')
+        cfg.combat.targetZRadius = imgui.SliderInt('Target search Z radius', cfg.combat.targetZRadius, 10, 2000, '%d ft')
     end
     cfg.combat.meleeRange = imgui.SliderInt('Melee range', cfg.combat.meleeRange, 5, 60, '%d ft')
     imgui.TextWrapped('MQ2Bot moves within melee reach of the NPC. Set a timed warp fallback under Navigation.')
@@ -188,7 +188,7 @@ local function drawCampTab(state, cfg)
     imgui.SeparatorText('Hunting area')
     camp.radius = huntRadius('Camp radius', camp.radius, 10)
     imgui.TextDisabled('Ctrl-click the radius to enter up to 10,000 ft.')
-    camp.height = imgui.SliderInt('Max height difference', camp.height, 1, 300, '%d ft')
+    camp.height = imgui.SliderInt('Max height difference', camp.height, 1, 1000, '%d ft')
     imgui.TextWrapped('Both limits are measured from camp. Looting stays inside this area and also uses the corpse radius.')
     cfg.combat.enabled = imgui.Checkbox('Enable combat module', cfg.combat.enabled)
     cfg.combat.autoTarget = imgui.Checkbox('Auto-target nearby enemies', cfg.combat.autoTarget)
@@ -299,6 +299,54 @@ local function drawRuleList(state, loot)
     end
 end
 
+local function drawCopyRules(state, cfg)
+    if not editor.profiles then
+        editor.profiles, editor.profilesNote = Config.otherProfiles(cfg)
+    end
+    local label
+    for _, p in ipairs(editor.profiles) do
+        if p.key == editor.copyFrom then label = p.label end
+    end
+    if not label then editor.copyFrom, editor.confirm = nil, false end
+    if #editor.profiles == 0 then
+        imgui.TextDisabled('%s', editor.profilesNote or 'No other character profiles found.')
+    else
+        imgui.SetNextItemWidth(300)
+        if imgui.BeginCombo('Copy from', label or 'Select a character') then
+            for _, p in ipairs(editor.profiles) do
+                local _, pressed = imgui.Selectable(p.label, p.key == editor.copyFrom)
+                if pressed then editor.copyFrom, editor.confirm = p.key, false end
+            end
+            imgui.EndCombo()
+        end
+    end
+    imgui.SameLine()
+    if imgui.SmallButton('Refresh list') then editor.profiles = nil end
+    if not label then return end
+    editor.copyFilters = imgui.Checkbox('Also copy filters (Only Keep, no-drop, minimum pp, name)', editor.copyFilters)
+    local function copy(mode)
+        local ok, added, kept = Config.copyLootRules(cfg, editor.copyFrom, mode, editor.copyFilters)
+        if not ok then
+            editor.notice = added
+        else
+            state.uiCommand = 'save'
+            editor.notice = mode == 'replace'
+                and ('Replaced your loot rules with %d from %s (saved).'):format(added, label)
+                or ('Added %d rules from %s. %d items already had a rule here and were kept (saved).'):format(added, label, kept)
+        end
+        editor.confirm = false
+    end
+    if imgui.Button('Add their rules') then copy('merge') end
+    imgui.SameLine()
+    if not editor.confirm then
+        if imgui.Button('Replace my rules') then editor.confirm = true end
+    else
+        if imgui.Button('Click again to replace all my rules') then copy('replace') end
+        imgui.SameLine()
+        if imgui.SmallButton('Cancel') then editor.confirm = false end
+    end
+end
+
 local function drawLootTab(state, cfg)
     local loot = cfg.loot
     loot.enabled = imgui.Checkbox('Enable looting module', loot.enabled)
@@ -311,7 +359,7 @@ local function drawLootTab(state, cfg)
     else
         imgui.TextDisabled('Wait for combat to end before looting.')
     end
-    loot.radius = imgui.SliderInt('Corpse radius', loot.radius, 10, 500, '%d ft')
+    loot.radius = imgui.SliderInt('Corpse radius', loot.radius, 10, Config.maxHuntRadius, '%d ft')
     imgui.TextWrapped('Status - %s', state.modules.loot.status)
     loot.listedOnly = imgui.Checkbox('Only loot items marked Keep', loot.listedOnly)
     loot.lootNoDrop = imgui.Checkbox('Allow no-drop items marked Keep', loot.lootNoDrop)
@@ -324,6 +372,8 @@ local function drawLootTab(state, cfg)
         imgui.SetNextItemWidth(175)
         loot.filter = imgui.InputText('Name contains', loot.filter)
     end
+    imgui.SeparatorText('Copy from another character')
+    drawCopyRules(state, cfg)
     imgui.SeparatorText('Item rules')
     imgui.SetNextItemWidth(300)
     editor.name = imgui.InputTextWithHint('##new_rule', 'Exact item name', editor.name)

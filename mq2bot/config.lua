@@ -171,6 +171,75 @@ function M.load()
     return cfg
 end
 
+-- Other characters that have a saved profile, for copying settings between them.
+-- Returns the list, or an empty list and a note when it cannot be read.
+local function decode(s)
+    return (s:gsub('_(%x%x)', function(h) return string.char(tonumber(h, 16)) end))
+end
+
+function M.otherProfiles(cfg)
+    local out = {}
+    local okLfs, lfs = pcall(require, 'lfs')
+    if not okLfs or type(lfs) ~= 'table' or not lfs.dir then
+        return out, 'This MacroQuest build cannot list the profiles folder.'
+    end
+    local okDir, iter, dir = pcall(lfs.dir, (mq.configDir or '.') .. '/mq2bot/profiles')
+    if not okDir then return out, 'No other character profiles have been saved yet.' end
+    for file in iter, dir do
+        local key = file:match('^(.+)%.lua$')
+        if key and key ~= cfg.profile then
+            local server, name, class = key:match('^([^-]+)%-([^-]+)%-([^-]+)$')
+            if server then
+                name = decode(name)
+                out[#out + 1] = {
+                    key = key,
+                    label = ('%s%s (%s) - %s'):format(name:sub(1, 1):upper(), name:sub(2), decode(class):upper(), decode(server)),
+                }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.label:lower() < b.label:lower() end)
+    if #out == 0 then return out, 'No other character profiles have been saved yet.' end
+    return out
+end
+
+-- Copy another character's loot rules into this one.
+--   mode 'merge'   adds rules for items this character has no rule for
+--   mode 'replace' discards this character's rules first
+-- withFilters also copies the Only-Keep, no-drop, minimum value and name filter.
+-- Returns true plus counts, or false plus a message.
+function M.copyLootRules(cfg, key, mode, withFilters)
+    local other = read((mq.configDir or '.') .. '/' .. filename(key))
+    if not other or other.profile ~= key or type(other.loot) ~= 'table' then
+        return false, 'Could not read that character\'s saved settings.'
+    end
+    if type(other.loot.rules) ~= 'table' then return false, 'That character has no loot rules saved.' end
+    local rules = cfg.loot.rules
+    if mode == 'replace' then rules = {} end
+    local added, kept = 0, 0
+    for _, r in pairs(other.loot.rules) do
+        if type(r) == 'table' and type(r.name) == 'string' and r.name ~= ''
+                and (r.action == 'Keep' or r.action == 'Ignore') then
+            local k = r.name:lower()
+            if rules[k] then
+                kept = kept + 1
+            else
+                rules[k] = {name = r.name, action = r.action}
+                added = added + 1
+            end
+        end
+    end
+    cfg.loot.rules = rules
+    if withFilters then
+        local l = other.loot
+        if type(l.listedOnly) == 'boolean' then cfg.loot.listedOnly = l.listedOnly end
+        if type(l.lootNoDrop) == 'boolean' then cfg.loot.lootNoDrop = l.lootNoDrop end
+        if type(l.minValue) == 'number' then cfg.loot.minValue = math.max(0, l.minValue) end
+        if type(l.filter) == 'string' then cfg.loot.filter = l.filter end
+    end
+    return true, added, kept
+end
+
 function M.save(cfg)
     if not cfg.profile or cfg.profile~=M.identity() then return false,'Wait for the active character profile.' end
     cfg.revision = (cfg.revision or 0)+1
