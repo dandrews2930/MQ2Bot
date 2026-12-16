@@ -78,6 +78,7 @@ function M.defaults()
         loot = {
             enabled = false,
             lootCorpses = true,
+            ignoreCombat = false,
             radius = 100,
             listedOnly = false,
             rules = {},

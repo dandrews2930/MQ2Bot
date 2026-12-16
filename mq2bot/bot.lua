@@ -181,8 +181,9 @@ local function tick(state, cfg)
         Session.tick(state,now)
     end
     local peaceful = state.addCount == 0 and not me.Combat() and me.CombatState() ~= 'COMBAT'
+    local lootDuringCombat = cfg.loot.enabled and cfg.loot.lootCorpses and cfg.loot.ignoreCombat
     if state.engaged and cfg.loot.pauseLow and state.freeSlots and state.freeSlots <= cfg.loot.reserve
-            and peaceful and not state.transfer then
+            and (peaceful or lootDuringCombat) and not state.transfer then
         M.pause(state, ('Inventory low - %d free slots. Free space and resume.'):format(state.freeSlots))
         return
     end

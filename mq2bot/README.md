@@ -1,4 +1,4 @@
-# MQ2Bot 0.9.0
+# MQ2Bot 0.9.2
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -19,7 +19,7 @@ When several clients share the same Lua folder, update on one client at a time. 
 
 1. Put the `mq2bot` directory directly under your MacroQuest `lua` folder. The entry point should be `lua/mq2bot/init.lua`.
 2. Load MQ2Lua. For movement, load MQ2Nav with a zone mesh or use `/plugin MQ2RWarp` for warp mode. Leave other automated looters off while MQ2Bot is looting. DroidLoot is not a dependency.
-3. Run `/lua run mq2bot`. Open **Looting**, turn on **Enable looting module** and leave **Loot NPC corpses after combat** checked.
+3. Run `/lua run mq2bot`. Open **Looting**, turn on **Enable looting module** and leave **Loot NPC corpses** checked.
 4. Set the **Corpse radius**. The default is 100 feet. The Navigation tab's waypoint toggle can stay off.
 5. Choose which items to take and click **Save settings**. Enable Combat separately if you want MQ2Bot to fight. Click **Start** when ready.
 
@@ -138,7 +138,7 @@ The spell and gem must still match. After changing spell sets, review **Check ge
 
 On **Inventory**, click **Refresh bags** to search a snapshot of loose items and bag contents. Rows show the bag and slot, quantity, lore and no-drop flags, base value and current loot rule. Use **Keep**, **Ignore** or **Clear** to change future loot decisions. The rule saves automatically. The script leaves carried items in place.
 
-Under **Settings**, optionally enable **Pause when free slots reach the reserve**. Zero waits for full bags. A reserve of two pauses with two slots left. The bot waits until fighting and pending transfers finish. Free some space, then click **Resume**. The pause applies across modules even if the looter is disabled.
+Under **Settings**, optionally enable **Pause when free slots reach the reserve**. Zero waits for full bags. A reserve of two pauses with two slots left. The bot waits for pending transfers to finish. It also waits for combat to end unless **Ignore combat** is active for corpse looting. Free some space, then click **Resume**. The pause applies across modules even if the looter is disabled.
 
 ## Session and HUD
 
@@ -163,9 +163,15 @@ Type an exact name and click **Keep** or **Ignore**, or use the buttons next to 
 
 Loot rule changes save automatically. Click **Save settings** after changing other filters. Rescan to check previously visited corpses after changing rules or freeing space. The bot never issues a destroy command. The dashboard counts verified item transfers, including one count per stack.
 
+## Looting on an alt
+
+On the alt, open **Looting** and enable **Enable looting module**, **Loot NPC corpses** and **Ignore combat**. Leave **Combat** off if the alt should only loot. Set the radius and item rules, click **Save settings**, then **Start**. The option defaults to off and saves separately for each character profile.
+
+With **Ignore combat** on, the alt keeps checking for new NPC corpses and looting them while your main fights, even if the alt has aggro. It can change targets and turn off its own auto-attack to loot. If you also enable **Combat**, it can fight between sweeps. The usual camp boundaries, item rules, inventory reserve and death pause still apply. The server must allow the alt to loot the corpse.
+
 ## Combat and movement
 
-- The bot can run looting by itself. It checks for NPC corpses when idle and holds new pulls and assists until the sweep finishes. A live NPC target, auto-attack, combat state or a hostile extended target interrupts looting. When combat ends, the bot waits briefly for the area to settle.
+- The bot checks for NPC corpses and holds new pulls and assists until the sweep finishes. By default a live NPC target, auto-attack, combat state or a hostile extended target interrupts looting. When combat ends, the bot waits briefly for the area to settle.
 - The search uses a three-dimensional radius around the character at the start of the sweep. The center stays fixed as the bot visits the corpses. Independent movement or another fight can reset the center. Player corpses are excluded.
 - The selected movement mode takes the character to distant corpses. MQ2Nav uses the stuck timeout on the Navigation tab. MQ2RWarp allows three seconds for arrival. A failed approach or locked corpse is skipped for 60 seconds. Completed corpses stay excluded until they disappear, a rescan, or a module restart.
 - The bot waits for a free cursor and closed loot window before starting. It checks the corpse ID, works through the slots in reverse order and verifies inventory changes. On interruption it stops its own movement and closes its own loot window. If a transfer was already in flight, check the cursor or any open confirmation before resuming.

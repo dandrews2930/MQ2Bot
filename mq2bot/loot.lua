@@ -1,4 +1,4 @@
--- Nonblocking, combat-interruptible NPC corpse sweeps.
+-- Nonblocking NPC corpse sweeps. Combat interrupts by default.
 local mq = require('mq')
 local Nav = require('nav')
 local Camp = require('camp')
@@ -144,6 +144,18 @@ local function step(state, cfg, now)
     if distance(position(corpse), run.origin) > cfg.loot.radius then
         return finish(state, now, 'Outside loot radius')
     end
+    -- Turn off auto-attack only after finding a valid corpse to loot.
+    if cfg.loot.ignoreCombat and T.Me.Combat() then
+        if not job.attackDeadline then
+            job.attackDeadline = now + 2000
+            mq.cmd('/attack off')
+        elseif now >= job.attackDeadline then
+            return finish(state, now, 'Could not turn off auto-attack')
+        end
+        state.modules.loot.status = 'Waiting for auto-attack to stop'
+        return
+    end
+    job.attackDeadline = nil
     local dist = tonumber(corpse.Distance3D()) or math.huge
     if dist > RANGE and not cfg.nav.useWarp then
         job.warpAt = nil
@@ -163,6 +175,11 @@ local function step(state, cfg, now)
     elseif targetId() ~= job.id or T.Target.Type() ~= 'Corpse' or T.Me.Moving() then
         if now >= job.deadline then
             finish(state, now, 'Could not target corpse or stop moving')
+        elseif cfg.loot.ignoreCombat and T.Target.Type() == 'NPC' and not job.retargeted then
+            -- An incoming hit may auto-target the attacker. Retry once,
+            -- retaining the original timeout and the NPC corpse ID check.
+            job.retargeted = true
+            mq.cmdf('/target id %d', job.id)
         end
     elseif dist > RANGE then
         if not job.warpAt then
@@ -204,7 +221,7 @@ function M.tick(state, cfg)
     local fighting = T.Me.Combat() or T.Me.CombatState() == 'COMBAT'
     local liveTarget = T.Target.Type() == 'NPC' and not T.Target.Dead()
     local aggro = state.addCount > 0
-    if fighting or liveTarget or aggro then
+    if not cfg.loot.ignoreCombat and (fighting or liveTarget or aggro) then
         interrupt(state)
         -- While the last attack winds down, let combat switch attack off
         -- without immediately pulling the next unrelated NPC.
@@ -235,11 +252,18 @@ function M.tick(state, cfg)
         state.lootRescan = false
     end
     if T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
-            or (tonumber(T.Cursor.ID()) or 0) > 0 or T.Me.Casting() then
+            or (tonumber(T.Cursor.ID()) or 0) > 0 then
         status.status = 'Waiting for window, cursor or cast'
         return
     end
+    if T.Me.Casting() then
+        if cfg.loot.ignoreCombat and liveTarget then state.lootBusy = false end
+        status.status = 'Waiting for cast to finish'
+        return
+    end
     if T.Me.Moving() or Nav.inUse() then
+        -- Let an existing combat approach finish before the next scan.
+        if cfg.loot.ignoreCombat and Nav.isActive('combat') then state.lootBusy = false end
         status.status = 'Waiting for movement to stop'
         return
     end
@@ -250,6 +274,8 @@ function M.tick(state, cfg)
         local nextId = table.remove(run.queue, 1)
         if nextId then
             run.job = {id = nextId}
+            -- Give the combat module one tick to release its own attack.
+            if cfg.loot.ignoreCombat and cfg.combat.enabled and T.Me.Combat() then return end
             return step(state, cfg, now)
         end
         run.lastStop = position(T.Me)

@@ -270,7 +270,14 @@ local function drawLootTab(state, cfg)
     local loot = cfg.loot
     loot.enabled = imgui.Checkbox('Enable looting module', loot.enabled)
     imgui.SameLine()
-    loot.lootCorpses = imgui.Checkbox('Loot NPC corpses after combat', loot.lootCorpses)
+    loot.lootCorpses = imgui.Checkbox('Loot NPC corpses', loot.lootCorpses)
+    imgui.SameLine()
+    loot.ignoreCombat = imgui.Checkbox('Ignore combat', loot.ignoreCombat)
+    if loot.ignoreCombat then
+        imgui.TextWrapped('Loot even with aggro. The looter can switch targets and turn off auto-attack. Leave Combat off for a loot-only alt.')
+    else
+        imgui.TextDisabled('Wait for combat to end before looting.')
+    end
     loot.radius = imgui.SliderInt('Corpse radius', loot.radius, 10, 500, '%d ft')
     imgui.TextWrapped('Status - %s', state.modules.loot.status)
     loot.listedOnly = imgui.Checkbox('Only loot items marked Keep', loot.listedOnly)
@@ -335,7 +342,7 @@ local function drawSettingsTab(state, cfg)
 
     imgui.SeparatorText('About')
     imgui.Text('MQ2 Bot v%s', VERSION)
-    imgui.TextWrapped('EQEmu combat, rotations, group support and post-combat looting with MQ2Nav or MQ2RWarp.')
+    imgui.TextWrapped('EQEmu combat, rotations, group support and corpse looting with MQ2Nav or MQ2RWarp.')
 end
 
 local function drawHeader(state, cfg)
