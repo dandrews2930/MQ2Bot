@@ -1,8 +1,20 @@
-# MQ2Bot 0.9.2
+# MQ2Bot 1.0.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
 **Updating an older copy without the button** — use `/mq2bot stop`, then `/lua stop mq2bot`. Copy the new `mq2bot` folder into `lua` and run `/lua run mq2bot`. Existing settings and rules carry over. Review **Mobs** and **Settings** before pressing **Start**. Recovery, group checks, emergency actions, the extra pull limit and rotations are off by default.
+
+## Moonlit Keep
+
+The new **Overview** displays your zone, camp radius, active time, vitals, target, party, inventory space and recent drops. Click the landscape to open **Camp**, the character panel to open **Readiness** or the target panel to open **Mobs**. The footer shows net cash and movement readiness. Module status and the activity log live in **Session**.
+
+- **Main** shows rotation actions, the current request and configured cooldowns. Click the strip to open the editor. A request means the controller issued an action. It can still fail in game.
+- **Loot alt** shows the current step of corpse collection. Selecting a view only changes the display. To set up a looter, follow [Looting on an alt](#looting-on-an-alt). **Auto** chooses Loot alt when Looting is enabled and Combat is off.
+- In **Loot rules**, click a drop name to inspect it or choose **Keep** or **Ignore** to save an exact item rule immediately. The usual inventory and no-drop protections still apply.
+- Under **Settings** choose Midnight Gold, Arcane Purple, Emerald or Bloodstone. You can hide the landscape, disable animations, collapse the sidebar or restore the classic tabs. Use **Save settings** to remember your choices for this profile.
+- **HUD** opens a separate movable window with controls for the current character. Closing either window leaves the controller running. The sidebar automatically narrows when space is limited. Hover over an icon to see its name.
+
+The artwork is drawn in ImGui. The update includes everything it needs. Older clients without the drawing API can still use the classic interface.
 
 ## One-click updates
 
@@ -111,7 +123,7 @@ The saved point includes the character, server, zone and instance. A mismatch bl
 
 ## Movement and bot toggles
 
-The movement and bot switches appear above the tabs and start off. They work independently. Select **Settings → Save settings** or use `/mq2bot save` to keep your choices across restarts.
+Find **Use MQ2RWarp** in **Navigation** and **Use EQEmu bots** in **Combat** or **Bots**. In Classic both appear above the tabs. They start off and work independently. Select **Settings → Save settings** or use `/mq2bot save` to keep your choices across restarts.
 
 **Use MQ2RWarp** changes movement for both the combat and looting modules, even if the waypoint module is off. When a target is out of range, the script checks its ID and type, sends `/warp target` once and checks the distance again before attacking or looting. It requires the MQ2RWarp plugin. If the plugin is missing, the script warns you and stays in place. Nearby targets remain usable. Switch this off to use MQ2Nav. Switching modes cancels the script's own active route.
 
@@ -146,7 +158,7 @@ Under **Settings**, optionally enable **Pause when free slots reach the reserve*
 
 The latest 500 loot decisions are searchable by item, corpse or zone. Uncheck **Looted only** to see skips and their reasons. **Export history to CSV** saves all retained decisions, oldest first, to a timestamped `mq2bot-loot-*.csv` file in your MacroQuest config directory. Export before unloading the script to keep the history. Resetting totals leaves the history intact.
 
-Enable **Compact HUD** above the tabs or use `/mq2bot hud`. The HUD stays visible when the main window closes. It shows status, time, HP, mana, target, adds, free slots and session counts. Use **Main** to reopen the full window.
+Click **HUD** at the top or use `/mq2bot hud`. The HUD stays visible when the main window closes. It shows status, time, HP, mana or endurance, target, adds, free slots and session counts. Use **Main** to reopen the full window.
 
 ## Item rules
 
@@ -196,6 +208,8 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot autobuild off` | Return to the manual list, leaving Enable rotation unchanged |
 | `/mq2bot bags` | Refresh the Inventory snapshot |
 | `/mq2bot hud` | Toggle the compact HUD |
+| `/mq2bot classic` | Open the original tabbed interface |
+| `/mq2bot moonlit` | Open the Moonlit Keep interface |
 | `/mq2bot resetstats` | Reset active totals and rates, keeping loot history |
 | `/mq2bot export` | Save retained loot history to a local CSV |
 | `/mq2bot camp` | Set camp at your current position and turn on camp mode |
@@ -209,7 +223,8 @@ See **Profiles and migration** above for settings locations. Importing a v0.2 sh
 | File | Role |
 | --- | --- |
 | `init.lua`, `bot.lua`, `state.lua` | Command binding, 50 ms controller, module lifecycle and session state |
-| `ui.lua`, `panels.lua`, `config.lua` | ImGui tabs, HUD and settings persistence |
+| `ui.lua`, `panels.lua`, `config.lua` | Shared editors, classic interface and settings persistence |
+| `moon_shell.lua`, `moon_skin.lua`, `moon_keep.lua`, `moon_view.lua` | Moonlit Keep window, themes, landscape, live overview and HUD |
 | `update.lua`, `update_win.lua` | GitHub updates, asynchronous WinHTTP requests, file checks and backups |
 | `readiness.lua`, `emergency.lua` | Personal and party checks, meditation, pull limits and low HP actions |
 | `rotation.lua`, `combat_actions.lua` | Cycle and priority rotations, burn rules and validated requests |

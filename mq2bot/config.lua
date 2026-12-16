@@ -91,6 +91,12 @@ function M.defaults()
         ui = {
             openOnStart = true,
             hud = false,
+            classic = false,
+            theme = 'Midnight Gold',
+            collapsed = false,
+            motion = true,
+            landscape = true,
+            focus = 'Auto',
         },
         debug = false,
     }

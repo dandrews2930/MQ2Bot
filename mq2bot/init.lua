@@ -66,6 +66,9 @@ local function handleCommand(...)
         Update.cancel(State)
     elseif sub == 'hud' then
         cfg.ui.hud = not cfg.ui.hud
+    elseif sub == 'classic' or sub == 'moonlit' then
+        cfg.ui.classic = sub == 'classic'
+        State.uiOpen = true
     elseif sub=='autobuild' then
         local op=(args[2] or 'scan'):lower()
         if op=='off' then
@@ -117,7 +120,7 @@ local function handleCommand(...)
     elseif sub == '' then
         State.uiOpen = not State.uiOpen
     else
-        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|bags|buffbook|autobuild|resetstats|export].')
+        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
     end
 end
 

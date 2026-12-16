@@ -11,6 +11,7 @@ local Camp = require('camp')
 local Rules = require('loot_rules')
 local Panels = require('panels')
 local Update = require('update')
+local Moon = require('moon_shell')
 
 local M = {}
 
@@ -26,6 +27,7 @@ local MODULES = {
 function M.reset()
     editor={ name='', search='', recent=false }
     Panels.reset()
+    Moon.reset()
 end
 
 local function tloString(fn, fallback)
@@ -79,9 +81,11 @@ local function drawCharacter()
     imgui.ProgressBar(endurance / 100, ImVec2(260, 0), string.format('Endurance  %d%%', endurance))
 end
 
-local function drawDashboard(state, cfg)
-    imgui.SeparatorText('Character')
-    drawCharacter()
+local function drawDashboard(state, cfg, session)
+    if not session then
+        imgui.SeparatorText('Character')
+        drawCharacter()
+    end
 
     imgui.SeparatorText('Modules')
     for _, entry in ipairs(MODULES) do
@@ -93,14 +97,16 @@ local function drawDashboard(state, cfg)
         imgui.TextDisabled('%s', moduleState and moduleState.status or 'Idle')
     end
 
-    imgui.SeparatorText('Session')
-    if state.hold then imgui.TextWrapped('New pulls on hold - %s',state.hold) end
-    imgui.Text('Kills: %d   Looted: %d   Deaths: %d',
-        state.stats.kills or 0, state.stats.loots or 0, state.stats.deaths or 0)
-    local seconds = math.floor(state.stats.elapsed / 1000)
-    imgui.Text('Active %02d:%02d:%02d   XP %+.2f%%   AA %+.2f   Cash %+.2f pp',
-        math.floor(seconds/3600),math.floor(seconds/60)%60,seconds%60,state.stats.xp,state.stats.aa,state.stats.cash/1000)
-    imgui.Text('Hostiles %d   Free slots %s', state.addCount,tostring(state.freeSlots or '-'))
+    if not session then
+        imgui.SeparatorText('Session')
+        if state.hold then imgui.TextWrapped('New pulls on hold - %s',state.hold) end
+        imgui.Text('Kills: %d   Looted: %d   Deaths: %d',
+            state.stats.kills or 0, state.stats.loots or 0, state.stats.deaths or 0)
+        local seconds = math.floor(state.stats.elapsed / 1000)
+        imgui.Text('Active %02d:%02d:%02d   XP %+.2f%%   AA %+.2f   Cash %+.2f pp',
+            math.floor(seconds/3600),math.floor(seconds/60)%60,seconds%60,state.stats.xp,state.stats.aa,state.stats.cash/1000)
+        imgui.Text('Hostiles %d   Free slots %s', state.addCount,tostring(state.freeSlots or '-'))
+    end
 
     imgui.SeparatorText('Recent activity')
     if #state.log == 0 then
@@ -313,6 +319,7 @@ local function drawLootTab(state, cfg)
 end
 
 local function drawSettingsTab(state, cfg)
+    Moon.appearance(cfg.ui)
     imgui.SeparatorText('Active profile')
     local _,label=Config.identity()
     imgui.TextWrapped('%s',label or 'Waiting for character')
@@ -388,7 +395,24 @@ local function drawHeader(state, cfg)
     if state.pauseReason then imgui.TextWrapped('%s',state.pauseReason) end
 end
 
+local function openDrop(name)
+    editor.search,editor.recent=name,true
+end
+
+local sections={
+    Combat=drawCombatTab, Rotation=Panels.rotation, Readiness=Panels.readiness, Mobs=Panels.mobs,
+    Camp=drawCampTab, Navigation=drawNavTab, Looting=drawLootTab, Inventory=Panels.inventory,
+    Bots=Panels.bots, Buffs=Panels.buffs, Settings=drawSettingsTab,
+    Session=function(state,cfg)
+        drawDashboard(state,cfg,true)
+        Panels.session(state)
+    end,
+}
+
 function M.draw(state, cfg)
+    if not cfg.ui.classic and Moon.supported() then
+        return Moon.draw(state,cfg,sections,openDrop)
+    end
     Panels.hud(state,cfg)
     if not state.uiOpen then
         return

@@ -1,6 +1,8 @@
-# MQ2Bot
+# MQ2Bot 1.0.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Moonlit Keep** brings a live dashboard, a collapsible sidebar and four themes. Choose **Main** to watch your rotation or **Loot alt** to watch corpse collection. Both views keep the same automation settings. Use `/mq2bot classic` to return to the tabbed interface.
 
 ## Install
 
