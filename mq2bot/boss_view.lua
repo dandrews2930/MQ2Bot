@@ -3,10 +3,11 @@ local T=require('mq').TLO
 local I=require('window_ui')
 local D=require('moon_skin')
 local Plan=require('boss_plan')
+local Import=require('boss_import')
 local M={}
 local ui
 function M.reset()
-    ui={zone='',boss='',selected=1,page='Route'}
+    ui={zone='',boss='',selected=1,page='Route',importText='',importMode='add'}
 end
 M.reset()
 local function same() I.SameLine() end
@@ -73,6 +74,71 @@ local function settings(p)
     p.noDrop=I.Checkbox('Accept no-drop boss equipment',p.noDrop)
     I.TextWrapped('Only equipment from the engaged boss is collected. Ignore rules still apply. Without auto-equip, all drops stay in your bags. Unmatched gear always stays in bags.')
     I.TextWrapped('Auto-equip sends real items to your own raid bots. MQ2Bot checks compatibility and confirms the empty slot before giving. Stop and inspect any interrupted transfer.')
+end
+-- One text box accepts a pasted list. Nothing here touches the game.
+local function multiline(id,text,height)
+    if I.InputTextMultiline and ImVec2 then
+        local ok,value=pcall(I.InputTextMultiline,id,text,ImVec2(-1,height))
+        if ok and type(value)=='string' then return value end
+    end
+    return (I.InputText(id,text))
+end
+local function importer(s,p)
+    if not I.CollapsingHeader('Import or share a route') then return end
+    I.TextWrapped('Paste zones and bosses, for example sebilis: Trakanon, The Fabled Tolapumj. A zone short name can also stand alone on a line with one boss per line under it. Lines starting with # are ignored. Names go through the same checks as the editor below.')
+    local before=ui.importText
+    ui.importText=multiline('##farmimport',ui.importText,120)
+    if ui.importText~=before then ui.confirm=false end
+    if I.Button('Paste clipboard') then
+        if I.GetClipboardText then
+            ui.importText,ui.importNote,ui.importProblems,ui.confirm=I.GetClipboardText() or '',nil,nil,false
+        else ui.importNote='This MacroQuest build cannot read the clipboard. Paste into the box instead.' end
+    end
+    same()
+    if I.Button('Copy my route') then
+        local text=Import.export(p)
+        if text=='' then ui.importNote='Your route has no enabled bosses to copy.'
+        else
+            ui.importText=text
+            if I.SetClipboardText then
+                I.SetClipboardText(text)
+                ui.importNote='Copied the enabled zones and bosses. Share it, then use Paste clipboard to import it.'
+            else ui.importNote='Shown in the box above. Select it to copy.' end
+        end
+        ui.importProblems=nil
+    end
+    same()
+    if I.SmallButton('Clear##import') then ui.importText,ui.importNote,ui.importProblems,ui.confirm='',nil,nil,false end
+    if I.RadioButton('Add to my route',ui.importMode=='add') then ui.importMode,ui.confirm='add',false end
+    same()
+    if I.RadioButton('Replace my route',ui.importMode=='replace') then ui.importMode,ui.confirm='replace',false end
+    local replacing=ui.importMode=='replace' and #p.zones>0
+    local label=not replacing and 'Import' or ui.confirm and 'Click again to replace everything' or 'Import and replace'
+    if I.Button(label..'##runimport') then
+        if ui.importText:match('^%s*$') then
+            ui.importNote,ui.importProblems='Paste a route first.',nil
+        elseif replacing and not ui.confirm then
+            ui.confirm=true
+        else
+            ui.confirm=false
+            local zones,problems=Import.parse(ui.importText)
+            local report,err=Import.apply(p,zones,ui.importMode)
+            ui.importProblems=#problems>0 and problems or nil
+            if report then
+                ui.importNote=Import.summary(report)
+                ui.importText,ui.selected,ui.remove='',1,nil
+                s.uiCommand='save'
+            else ui.importNote=err end
+        end
+    end
+    if ui.confirm then
+        same()
+        if I.SmallButton('Cancel##import') then ui.confirm=false end
+    end
+    if ui.importNote then I.TextWrapped('%s',ui.importNote) end
+    if ui.importProblems then
+        for _,line in ipairs(ui.importProblems) do I.TextDisabled('%s',line) end
+    end
 end
 local function route(s,p)
     local here=Plan.zone(T.Zone.ShortName())
@@ -189,7 +255,7 @@ function M.draw(s,cfg)
         if I.RadioButton('Route',ui.page=='Route') then ui.page='Route' end
         same()
         if I.RadioButton('Travel and gear',ui.page=='Travel') then ui.page='Travel' end
-        if ui.page=='Travel' then settings(p) else route(s,p) end
+        if ui.page=='Travel' then settings(p) else importer(s,p) route(s,p) end
         if ui.note then I.TextWrapped('%s',ui.note) end
     end
     local last=f or s.farmReport

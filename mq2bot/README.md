@@ -145,6 +145,30 @@ Open **Boss Farm** in the sidebar or Classic tabs. The mode starts disabled. **E
 4. Enter the exact clean NPC name and click **Add boss**. In that zone you can also use **Add target** or **Scan NPCs** and pick a live entry. Named NPCs appear first with a star. Type part of a name to narrow the menu. Reorder or uncheck individual bosses. Every enabled destination needs a checked boss.
 5. Click **Check setup** to validate the route and gate item. Enable the mode, click **Save route**, stop normal hunting and click **Start route**. The route is saved with your character profile. Your ordinary combat, camp, follow and loot setup stays separate.
 
+### Import or share a route
+
+Open **Import or share a route** at the top of **Route** to fill the list from text instead of adding each boss by hand. Paste a list into the box, or click **Paste clipboard**, then choose how to apply it:
+
+- **Add to my route** appends new zones and adds missing bosses to zones you already have. Nothing is removed.
+- **Replace my route** discards the current list first. It needs a second click, and a list with no usable zones leaves your route alone.
+
+Use the zone short name (the name in the Raid Timers catalog, such as `sebilis`) and the exact NPC name. These layouts can be mixed:
+
+```
+# one line per zone
+sebilis: Trakanon, The Fabled Tolapumj
+veeshan | Hoshkar; Silverwing
+
+# or a zone on its own line with one boss per line under it
+templeveeshan:
+  - Vulak`Aerr
+  - Aaryonar
+[kael]
+King Tormax
+```
+
+A lone lowercase word on a line also starts a zone, and `#` starts a comment. Imports run through the same checks as the editor, so a name the editor refuses is reported and skipped. The hub zone, duplicates, and anything past 64 zones or 64 bosses per zone are skipped and listed in the result. Hub, porter and gate item are never changed by an import. Imported zones and bosses are enabled, and the list saves automatically. **Copy my route** puts the enabled zones and bosses on the clipboard in the same layout so you can share it. Import is unavailable while a route is running.
+
 ### Travel and combat
 
 If you're already in a selected zone, that zone goes first for this run. From elsewhere, MQ2Bot uses the sigil to reach the hub. In Nexus it targets the exact porter, navigates into speaking range, verifies the target, says the zone short name once and waits for the destination. The porter always uses Nav. Boss approaches and corpse movement use your normal Nav or Warp setting.
@@ -425,7 +449,7 @@ See **Profiles and migration** above for settings locations. Importing a v0.2 sh
 | `radar.lua`, `moon_radar.lua` | Camp and character scans, map, mob rule controls and estimated respawn timers |
 | `bot_keys.lua`, `bot_desk.lua`, `bot_data.lua`, `raid_tools.lua` | Manual orders, ability search, compact hotbar, optional EmuBot imports and raid planning |
 | `gear.lua`, `gear_items.lua`, `gear_view.lua` | Raid inventory scans, role-based comparisons and verified handoffs |
-| `boss_plan.lua`, `boss_farm.lua`, `boss_gear.lua`, `boss_view.lua` | Boss route editor, travel, encounters and distribution of verified drops |
+| `boss_plan.lua`, `boss_farm.lua`, `boss_gear.lua`, `boss_view.lua`, `boss_import.lua` | Boss route editor, text import and export, travel, encounters and distribution of verified drops |
 | `monitor_view.lua`, `dps.lua`, `spawn_watch.lua` | Session tools, damage, named alerts and timer learning |
 | `records.lua`, `zone_profiles.lua` | History checkpoints and automatic zone settings |
 | `notifications.lua`, `webhook_store.lua` | Optional Discord delivery and encrypted local storage |
