@@ -1,9 +1,9 @@
--- Only a button click or /mq2bot update starts network activity. Pin one
+-- Only a button click or /mq2bot update starts a GitHub check. Pin one
 -- commit for the entire job, even if main advances during a download.
 local mq=require('mq')
 local Config=require('config')
 local Recovery=require('recovery')
-local M={version='1.3.0',repo='dandrews2930/MQ2Bot'}
+local M={version='1.6.0',repo='dandrews2930/MQ2Bot'}
 local api='https://api.github.com/repos/'..M.repo
 local raw='https://raw.githubusercontent.com/'..M.repo
 local maxFile=1024*1024

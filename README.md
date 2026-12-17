@@ -1,6 +1,10 @@
-# MQ2Bot 1.3.0
+# MQ2Bot 1.6.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Session** now includes [live raid DPS, named alerts, learned respawn intervals, history and zone profiles](mq2bot/README.md#session-tools). Use `/mq2bot dps` to see each bot's damage or enable a compact top-five meter.
+
+**Discord alerts** are optional. Open `/mq2bot discord` and click **Webhook help** for setup. You can send a test before enabling alerts for deaths, full bags, watched loot or named spawns. Each profile's webhook is encrypted for your Windows account in the MacroQuest config folder. **Update** leaves it in place. [Setup and troubleshooting](mq2bot/README.md#discord-alerts).
 
 **Raid gear management** is available under **Bots → Upgrades**, on the compact bar's **Gear** button and through `/mq2bot gear`. Pause hunting, empty the cursor and choose **Scan raid**. MQ2Bot reads equipment from your own bots in the live raid and saves the results by character. Place one item on your cursor to rank compatible slots by role. Select a row and click the named **Give** button to request one exchange and verify the result. [Read the setup and server requirements](mq2bot/README.md#raid-gear-management).
 

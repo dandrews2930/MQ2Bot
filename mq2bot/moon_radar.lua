@@ -306,9 +306,9 @@ local function timers(x,y,w,r,state,cfg,now)
         local bx,by=x+15+(i%2)*(cw+10),y+56+floor(i/2)*30
         local c=e.seconds<=30 and D.amber or mint
         D.text(bx,by,e.name,e.named and 0xffce70 or D.ink,13,cw-90)
-        D.text(bx+cw-88,by,'~'..timeText(e.seconds),c,13,85,'right')
+        D.text(bx+cw-88,by,(e.learned and 'L ' or '~')..timeText(e.seconds),c,13,85,'right')
         D.box(bx,by+11,cw-3,3,D.line,2)
-        D.box(bx,by+11,(cw-3)*min(1,e.seconds/interval),3,c,2,180)
+        D.box(bx,by+11,(cw-3)*min(1,e.seconds/e.interval),3,c,2,180)
     end
 end
 function M.draw(state,cfg)
@@ -336,10 +336,12 @@ function M.draw(state,cfg)
     I.SameLine()
     cfg.radar.trail=I.Checkbox('Movement trail',cfg.radar.trail)
     I.SameLine()
+    cfg.radar.learn=I.Checkbox('Learn timers',cfg.radar.learn)
+    I.SameLine()
     if I.Button('Save settings') then state.uiCommand='save' end
     if state.saveNotice then I.SameLine() I.TextDisabled('%s',state.saveNotice) end
     if r.limited then I.TextWrapped('Crowded area. Radar checks the nearest 96 NPCs and 40 NPC corpses.') end
-    I.TextWrapped('%s','Bright ring = radius. Outer rim = 125%. Set respawn to 0 to hide estimates in this zone.')
+    I.TextWrapped('%s','L marks learned timers. See Session > Alerts for samples. Set respawn to 0 to hide estimates.')
 end
 function M.classic(state,cfg)
     local n=D.push(cfg.ui)

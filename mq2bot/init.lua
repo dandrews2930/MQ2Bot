@@ -21,9 +21,19 @@ local Radar = require('radar')
 local Keys = require('bot_keys')
 local Raid = require('raid_tools')
 local Gear = require('gear')
+local Meter = require('dps')
+local Records = require('records')
+local Notify = require('notifications')
+local Zones = require('zone_profiles')
+local Watch = require('spawn_watch')
 
 local cfg = Config.load()
-State.init(cfg)
+local function initialize()
+    State.init(cfg)
+    Records.load(State,cfg)
+    Notify.load(State,cfg)
+end
+initialize()
 State.addLog('info', 'Use /mq2bot to toggle the window.')
 
 local function save(message)
@@ -63,13 +73,14 @@ local function handleCommand(...)
     end
     if sub == 'start' then
         if not cfg.profile or cfg.profile~=Config.identity() then State.addLog('warn','Waiting for character profile') return end
-        Bot.start(State, cfg)
+        if Bot.start(State, cfg) then Records.begin(State) end
     elseif sub == 'pause' then
         State.keyJob,State.raidJob,State.raidRequest=nil,nil,nil
         Bot.pause(State)
     elseif sub == 'stop' then
         State.keyJob,State.raidJob,State.raidRequest=nil,nil,nil
         Bot.stop(State)
+        Records.finish(State)
     elseif sub == 'update' then
         if args[2]=='cancel' then Update.cancel(State) else Update.start(State,cfg) end
     elseif sub == 'cancelupdate' then
@@ -82,6 +93,8 @@ local function handleCommand(...)
         UI.openBots(State,cfg,'Orders')
     elseif sub == 'gear' then
         UI.openBots(State,cfg,'Upgrades')
+    elseif sub=='dps' or sub=='alerts' or sub=='history' or sub=='zones' or sub=='discord' then
+        UI.monitor(State,cfg,sub)
     elseif sub == 'key' then
         local op=(args[2] or ''):lower()
         Keys.request(State,cfg,tonumber(op) or op,{mode='all'})
@@ -110,7 +123,9 @@ local function handleCommand(...)
         State.buffBook = ok and list or {}
         if not ok then State.addLog('warn', 'Could not read spellbook - ' .. tostring(list)) end
     elseif sub == 'resetstats' then
+        Records.finish(State)
         Session.reset(State)
+        if State.engaged then Records.begin(State) end
     elseif sub == 'export' then
         local ok, result = Session.export(State)
         State.exportNotice = (ok and 'Saved ' or 'Export failed - ') .. result
@@ -122,6 +137,7 @@ local function handleCommand(...)
     elseif sub == 'reload' then
         if not cfg.profile or cfg.profile~=Config.identity() then return end
         Config.reload(cfg)
+        State.zoneProfileKey=nil
         Keys.reset(State)
         Raid.reset(State)
         UI.reset()
@@ -143,12 +159,13 @@ local function handleCommand(...)
     elseif sub == '' then
         State.uiOpen = not State.uiOpen
     else
-        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|bar|bots|gear|key|radar|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
+        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|bar|bots|gear|key|radar|dps|alerts|discord|history|zones|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
     end
 end
 
 mq.bind('/mq2bot', handleCommand)
 Gear.events(State)
+Meter.events(State,cfg)
 local function died()
     if State.engaged and not State.paused then State.deathEvent = true end
 end
@@ -165,15 +182,46 @@ mq.imgui.init('mq2bot', function()
     UI.draw(State, cfg)
 end)
 
+local function monitorAction()
+    local r=State.monitorRequest
+    State.monitorRequest=nil
+    if not r then return end
+    if r.op:sub(1,4)=='hook' then
+        Notify.action(State,cfg,r.op,r.url)
+        if r.op=='hookRemove' then save() end
+    elseif r.op=='forgetTimers' then
+        if State.zoneId and State.zoneId==r.zone then
+            State.records.learned[r.zone]=nil
+            State.records.dirty=true
+            State.radarDeaths={}
+        end
+    elseif r.zone==tostring(mq.TLO.Zone.ID()) then
+        local ok,message=Zones.action(State,cfg,r.op)
+        if ok then save(message) else State.saveNotice=message end
+    end
+end
+
+local function service(name,fn,now)
+    local ok=pcall(fn,State,cfg,now)
+    if not ok and not State[name] then State.addLog('warn',name..' unavailable. Check settings.') end
+    State[name]=not ok
+end
+
 while not State.terminate do
     local key=Config.identity()
     if key and key~=cfg.profile then
+        Records.finish(State)
+        Notify.stop(State)
         Bot.stop(State)
         Config.reload(cfg)
-        State.init(cfg)
+        initialize()
         UI.reset()
         State.addLog('info','Profile loaded. Press Start when ready.')
     end
+    if key then
+        Zones.tick(State,cfg,Bot)
+        monitorAction()
+    else State.monitorRequest=nil end
     if State.uiCommand then
         local pending = State.uiCommand
         State.uiCommand = nil
@@ -191,5 +239,12 @@ while not State.terminate do
     Bot.tick(State, cfg)
     Raid.tick(State,cfg)
     Radar.tick(State,cfg)
+    local now=mq.gettime()
+    service('Meter',Meter.tick,now)
+    service('Spawn watch',Watch.tick,now)
+    service('Notifications',Notify.tick,now)
+    Records.tick(State,now)
     mq.delay(50)
 end
+Records.finish(State)
+Notify.stop(State)

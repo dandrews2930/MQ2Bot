@@ -1,4 +1,4 @@
-# MQ2Bot 1.3.0
+# MQ2Bot 1.6.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -23,7 +23,7 @@ Click **Radar** in the landscape or the sidebar, open the **Radar** tab in Class
 - **Orientation.** North is up. The mint arrow shows your location and facing. A gold diamond marks camp. The bright ring shows the camp radius, and the outer rim extends another 25%. The height limit is measured from camp. Without an active camp, the map follows you and uses the Combat search radius and height.
 - **Markers.** Red dots are ordinary NPCs, gold diamonds are named NPCs, green dots are listed for Hunt, gray crosses are ignored and blue squares are NPC corpses. A white ring marks your game target. The display uses MacroQuest's named flag. NPC markers do not guarantee that a mob is hostile or eligible for combat.
 - **Selection.** Click a marker or use the paged nearby list to pick overlapping spawns. Hunt, Ignore and Clear immediately save the same exact-name rules used by **Mobs**. They apply to every matching name. Selecting a marker leaves your current game target alone. Hunt still respects the camp, level and other filters.
-- **Estimated respawns.** Enter a duration in **Respawn (sec)** and click **Save settings**. The initial estimate is 400 seconds (6 minutes 40 seconds). Use your server's interval for this zone or enter 0 to turn estimates off. The countdown uses elapsed time since a confirmed combat kill or a matching NPC observed turning into a corpse while Radar is open. A disappearance alone does not count. These are estimates, and the server may choose a different time, spawn location or placeholder.
+- **Estimated respawns.** Enter a duration in **Respawn (sec)** and click **Save settings**. The initial estimate is 400 seconds (6 minutes 40 seconds). Use your server's interval for this zone or enter 0 to turn estimates off. The countdown uses elapsed time since a confirmed combat kill or a matching NPC observed turning into a corpse during a hunt or while Radar is open. A disappearance alone does not count. These are estimates, and the server may choose a different time, spawn location or placeholder.
 - **Scope.** Timers are local to the current zone and instance and clear on zoning or reloading. The duration setting is saved per zone in your character profile. The map scans only while visible, up to 96 nearby NPCs and 40 NPC corpses per sweep. The nearby list shows a plus sign if that limit is reached. Uncheck **Movement trail** to hide your path. Disable animations in **Settings** to remove the sweep effect.
 
 ## One-click updates
@@ -32,7 +32,7 @@ Click **Update** beside the version, or use `/mq2bot update`. On Windows, MQ2Bot
 
 - When your files match GitHub, the header shows **Up to date** and the current session continues.
 - If files differ, MQ2Bot downloads them from one commit, checks the Git file hashes and parses the Lua. It waits for combat, movement, casting and pending loot transfers to finish. You can click **Cancel update** while it waits.
-- Before installing, it saves your applied settings and keeps a `.bak` copy of each replaced file. A successful install reloads the script automatically and leaves it idle. Press **Start** when ready. Reloading clears current session statistics and history. Export any history you want to keep first.
+- Before installing, it saves your applied settings and keeps a `.bak` copy of each replaced file. A successful install reloads the script automatically and leaves it idle. Press **Start** when ready. Starting with 1.6, MQ2Bot saves the current run before reloading. On your first upgrade from an older version, export any in-memory loot history you want to keep before clicking Update.
 - Local edits to published script files can be replaced. The updater leaves extra files and the separate `config/mq2bot` folder in place. It never uploads your files. If a download fails, the current script keeps running. If you see an error, check the message in the header or dashboard before retrying.
 
 When several clients share the same Lua folder, update on one client at a time. Other running clients need a script restart to load the changed files.
@@ -51,7 +51,7 @@ For a first run, turn on **Only loot items marked Keep** with an empty list. The
 
 Open **Settings** to see the active server, character, class and file location. Each combination uses a separate file in `config/mq2bot/profiles/`. The script looks for a saved class profile first. On first use it checks your existing `config/mq2bot/settings_<Server>_<Character>.lua`, then the shared `config/mq2bot/settings.lua`, then the original v0.2 configuration. These earlier files remain untouched. A roster or camp belonging to another character is excluded during migration.
 
-Use **Save settings** to keep changes before switching characters. The new profile is written on save, including automatic saves from editing loot rules, rosters, named camps or buffs. Those saves also write other applied settings. Switching characters or class while the script is loaded clears the session and leaves the bot idle. Export history first if you need it.
+Use **Save settings** to keep changes before switching characters. The new profile is written on save, including automatic saves from editing loot rules, rosters, named camps or buffs. Those saves also write other applied settings. Switching character or class saves the previous run, loads the new profile and its history, and leaves the bot idle.
 
 ## Readiness
 
@@ -212,11 +212,32 @@ On **Inventory**, click **Refresh bags** to search a snapshot of loose items and
 
 Under **Settings**, optionally enable **Pause when free slots reach the reserve**. Zero waits for full bags. A reserve of two pauses with two slots left. The bot waits for pending transfers to finish. It also waits for combat to end unless **Ignore combat** is active for corpse looting. Free some space, then click **Resume**. The pause applies across modules even if the looter is disabled.
 
+## Session tools
+
+Open **Session** and choose a page along the top. **Summary** has live statistics and searchable loot history.
+
+- **Live DPS** (`/mq2bot dps`) shows your damage and each group or raid member, including bots. Search a name or group, such as `G3`. In Moonlit Keep, hover over a bar for hits, best hit, melee and spells. **Compact meter** floats the top five. A fight ends after eight seconds without a hit by default. The meter counts attributed English combat messages visible to this client. Filters, distance, missing owners and server message formats can lower the totals. Run totals count active play only.
+- **Alerts** (`/mq2bot alerts`) lets you turn on named NPC notifications, adjust the range up to 10,000 feet and choose a sound. The first scan includes named NPCs already nearby. MQ2Bot checks every 2.5 seconds, even when idle with Radar closed. It reports each spawn once while continuously tracking it. The named flag comes from MacroQuest.
+- **Learn respawn timers** runs during active play or while viewing Radar. It pairs a confirmed death with a new spawn of the same name near its original location. Ambiguous matches and long observation gaps are skipped. After at least two consistent returns form a majority of the last seven samples, Radar marks the estimate with **L**. Until then it uses the zone interval. Enter 0 in Radar to hide countdowns. View samples or clear this zone under **Alerts**. Learned intervals persist per zone and profile. Actual spawn times and placeholders can vary.
+- **History** (`/mq2bot history`) keeps the last 50 runs and the latest 500 loot decisions in `config/mq2bot/records/` for each character, server and class. Runs show their starting zone. MQ2Bot saves periodically, on pause and stop, on character changes, and before an Update reload. A forced exit can lose changes since the last checkpoint.
+- **Zones** (`/mq2bot zones`) starts off. First set your usual defaults, then click **Enable switching and capture defaults**. Adjust settings for a zone and click **Save this zone**. A saved zone loads automatically on entry. Other zones use your defaults. **Use current as default** replaces those defaults. Saving settings also updates the active saved zone. Switching pauses a running bot by default. A camp for another instance is unavailable and also triggers a pause. Check camp before resuming. Item rules, saved camp lists, bots, notifications and appearance stay shared within the character profile.
+
+## Discord alerts
+
+Discord starts off. Open **Session → Discord** or type `/mq2bot discord`. **Webhook help** shows the setup steps in game.
+
+1. In the Discord desktop app, open **Server Settings → Integrations → Webhooks**. If the option is missing, ask a server admin for help. See [Discord’s webhook guide](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks).
+2. Create a webhook, select the destination channel, save and click **Copy Webhook URL**. Keep the URL private. Anyone with the URL can post to the channel.
+3. Paste the URL into the masked field in MQ2Bot and click **Save webhook**. Click **Send test** to post one test message. Check the delivery status and confirm it appeared in the intended channel.
+4. Check **Enable Discord alerts**, choose events, then **Save settings**. Alerts include your character and zone. **Death** and **Full bags** report state changes. **Rare drops** requires an exact, case-insensitive item name under **Watch item** and a verified loot. Watching an item leaves your loot rules unchanged. **Named spawns** also requires named alerts under **Alerts**.
+
+Each server, character and class uses a Windows-encrypted `config/mq2bot-webhook-<profile>.dat` file outside the Lua folder. **Update** leaves this file alone. The URL stays out of ordinary profile saves, copied loot rules, CSV exports and logs. Save the webhook again if you change Windows accounts or PCs. **Remove webhook** deletes only this local copy. If the URL leaks, delete the webhook in Discord and create a new one. If Discord rejects a webhook, replace it and send another test. [Discord mentions](https://docs.discord.com/developers/resources/webhook) are disabled for these messages.
+
 ## Session and HUD
 
 **Session** tracks active time, kills, named kills, deaths, skipped mobs, XP and AA gains, hourly rates, net cash, verified transfers, item quantities and base value. Kills come from recently engaged NPCs observed dead or matching slain messages. Despawns without either signal can be missed. XP is in percentage points across levels. AA includes earned points and progress toward the next one. Net cash is the change in money carried while running. Base item value is an estimate, independent of cash.
 
-The latest 500 loot decisions are searchable by item, corpse or zone. Uncheck **Looted only** to see skips and their reasons. **Export history to CSV** saves all retained decisions, oldest first, to a timestamped `mq2bot-loot-*.csv` file in your MacroQuest config directory. Export before unloading the script to keep the history. Resetting totals leaves the history intact.
+The latest 500 loot decisions are searchable by item, corpse or zone. Uncheck **Looted only** to see skips and their reasons. **Export history to CSV** saves all retained decisions, oldest first, to a timestamped `mq2bot-loot-*.csv` file in your MacroQuest config directory. Resetting totals closes the current run and keeps the history intact.
 
 Click **HUD** at the top or use `/mq2bot hud`. The HUD stays visible when the main window closes. It shows status, time, HP, mana or endurance, target, adds, free slots and session counts. Use **Main** to reopen the full window.
 
@@ -232,6 +253,8 @@ Type an exact name and click **Keep** or **Ignore**, or use the buttons next to 
 | Unlisted with that option off | Takes tradeable items by default. A minimum value in platinum and a literal name fragment can narrow the selection. Both filters must pass. The value is the base item value in copper divided by 1,000. |
 | No-drop items | Requires both **Allow no-drop items marked Keep** and an exact Keep rule. A confirmation must match the pending loot request. Unrecognized dialogs are left for manual review. |
 | Lore or full bags | Skips a duplicate lore ID in inventory or bank. Needs a free slot of sufficient size or enough existing stack space for the drop. |
+
+Under **Looting → Copy from another character**, pick another saved profile. **Add their rules** keeps your existing choices. **Replace my rules** asks for confirmation before replacing your list. You can include the other profile's filters. This copies loot preferences only.
 
 Loot rule changes save automatically. Click **Save settings** after changing other filters. Rescan to check previously visited corpses after changing rules or freeing space. The bot never issues a destroy command. The dashboard counts verified item transfers, including one count per stack.
 
@@ -276,6 +299,11 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot radar` | Open the Moonlit Keep camp radar |
 | `/mq2bot classic` | Open the original tabbed interface |
 | `/mq2bot moonlit` | Open the Moonlit Keep interface |
+| `/mq2bot dps` | Open the damage meter |
+| `/mq2bot alerts` | Set named alerts and review learned timers |
+| `/mq2bot discord` | Open webhook setup, help and alert preferences |
+| `/mq2bot history` | Review saved runs |
+| `/mq2bot zones` | Manage automatic zone profiles |
 | `/mq2bot resetstats` | Reset active totals and rates, keeping loot history |
 | `/mq2bot export` | Save retained loot history to a local CSV |
 | `/mq2bot camp` | Set camp at your current position and turn on camp mode |
@@ -294,6 +322,9 @@ See **Profiles and migration** above for settings locations. Importing a v0.2 sh
 | `radar.lua`, `moon_radar.lua` | Camp and character scans, map, mob rule controls and estimated respawn timers |
 | `bot_keys.lua`, `bot_desk.lua`, `bot_data.lua`, `raid_tools.lua` | Manual orders, ability search, compact hotbar, optional EmuBot imports and raid planning |
 | `gear.lua`, `gear_items.lua`, `gear_view.lua` | Raid inventory scans, role-based comparisons and verified handoffs |
+| `monitor_view.lua`, `dps.lua`, `spawn_watch.lua` | Session tools, damage, named alerts and timer learning |
+| `records.lua`, `zone_profiles.lua` | History checkpoints and automatic zone settings |
+| `notifications.lua`, `webhook_store.lua` | Optional Discord delivery and encrypted local storage |
 | `update.lua`, `update_win.lua` | GitHub updates, asynchronous WinHTTP requests, file checks and backups |
 | `readiness.lua`, `emergency.lua` | Personal and party checks, meditation, pull limits and low HP actions |
 | `rotation.lua`, `combat_actions.lua` | Cycle and priority rotations, burn rules and validated requests |

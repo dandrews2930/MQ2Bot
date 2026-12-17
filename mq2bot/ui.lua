@@ -14,10 +14,12 @@ local Update = require('update')
 local Moon = require('moon_shell')
 local RadarPanel = require('moon_radar')
 local Desk = require('bot_desk')
+local Monitor = require('monitor_view')
 
 local M = {}
 M.openRadar=Moon.openRadar
 M.openBots=Desk.open
+M.monitor=Monitor.open
 
 local VERSION = Update.version
 local editor = { name = '', search = '', recent = false }
@@ -34,6 +36,7 @@ function M.reset()
     Moon.reset()
     RadarPanel.reset()
     Desk.reset()
+    Monitor.reset()
 end
 
 local function tloString(fn, fallback)
@@ -323,7 +326,7 @@ local function drawCopyRules(state, cfg)
     imgui.SameLine()
     if imgui.SmallButton('Refresh list') then editor.profiles = nil end
     if not label then return end
-    editor.copyFilters = imgui.Checkbox('Also copy filters (Only Keep, no-drop, minimum pp, name)', editor.copyFilters)
+    editor.copyFilters = imgui.Checkbox('Also copy filters (Only Keep, no-drop, minimum pp, name)', editor.copyFilters == true)
     local function copy(mode)
         local ok, added, kept = Config.copyLootRules(cfg, editor.copyFrom, mode, editor.copyFilters)
         if not ok then
@@ -482,12 +485,14 @@ local sections={
     Camp=drawCampTab, Navigation=drawNavTab, Looting=drawLootTab, Inventory=Panels.inventory,
     Bots=Desk.draw, Buffs=Panels.buffs, Settings=drawSettingsTab,
     Session=function(state,cfg)
+        if Monitor.draw(state,cfg) then return end
         drawDashboard(state,cfg,true)
         Panels.session(state)
     end,
 }
 
 function M.draw(state, cfg)
+    Monitor.float(state,cfg)
     if cfg.botKeys.open and Moon.supported() then Desk.bar(state,cfg) end
     if not cfg.ui.classic and Moon.supported() then
         return Moon.draw(state,cfg,sections,openDrop)
@@ -557,7 +562,7 @@ function M.draw(state, cfg)
                 imgui.EndTabItem()
             end
             if imgui.BeginTabItem('Session') then
-                Panels.session(state)
+                if not Monitor.draw(state,cfg) then Panels.session(state) end
                 imgui.EndTabItem()
             end
             if imgui.BeginTabItem('Settings') then

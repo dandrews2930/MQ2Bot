@@ -6,6 +6,10 @@ local M = {}
 local MAX_LOG = 100
 
 function M.init(cfg)
+    require('dps').reset(M)
+    require('records').reset(M)
+    M.zoneProfileKey,M.zoneName,M.zoneId,M.zoneProfileNote=nil,nil,nil,nil
+    M.watch,M.notifications,M.monitorRequest=nil,{drops={},queue={}},nil
     require('bot_keys').reset(M)
     require('raid_tools').reset(M)
     M.resting, M.sat, M.seatAt, M.standAt = {},nil,nil,0
@@ -19,7 +23,7 @@ function M.init(cfg)
     M.paused = false
     M.terminate = false
     M.startedAt = 0
-    M.lootBusy = false
+    M.lootBusy, M.lootCorpse = false, nil
     M.lootRecent = {}
     M.radar,M.radarSeen,M.radarKey,M.radarRetry,M.radarDeaths=nil,nil,nil,nil,{}
     M.history, M.exportNotice = {}, nil

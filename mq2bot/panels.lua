@@ -652,15 +652,15 @@ function P.session(state)
     I.SameLine()
     input.takenOnly=I.Checkbox('Looted only',input.takenOnly)
     local q=input.history:lower()
-    tableView('log',{{'Time',65},{'Item'},{'Qty',32},{'Base pp',62},{'Source'},{'Result',92}},300,function()
+    tableView('log',{{'Date and time',142},{'Item'},{'Qty',32},{'Base pp',62},{'Source'},{'Result',92}},300,function()
         for _,e in ipairs(state.history) do
             if (not input.takenOnly or e.result=='Looted') and (e.name..' '..e.corpse..' '..e.zone):lower():find(q,1,true) then
                 I.TableNextRow()
-                col(e.time) col(e.name) col(e.qty) col(('%.2f'):format(e.value)) col(e.corpse .. ' / ' .. e.zone) col(e.result)
+                col(e.date..' '..e.time) col(e.name) col(e.qty) col(('%.2f'):format(e.value)) col(e.corpse .. ' / ' .. e.zone) col(e.result)
             end
         end
     end)
-    I.TextDisabled('Last 500 decisions this session. Resetting totals keeps history.')
+    I.TextDisabled('Last 500 decisions across sessions. Resetting totals keeps history.')
 end
 
 function P.hud(state,cfg)

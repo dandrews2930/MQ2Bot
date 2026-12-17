@@ -23,7 +23,10 @@ function M.record(state,id,name,named,now)
         if now-e.at>5000 then break end
         if e.id==id and e.zone==state.zoneKey then return end
     end
-    table.insert(events,1,{zone=state.zoneKey,id=id,name=name,at=now,named=named})
+    local w=state.watch
+    local p=w and w.zone==state.zoneKey and w.live[id]
+    table.insert(events,1,{zone=state.zoneKey,id=id,name=name,at=now,named=named,
+        origin=p and p.name==name and {x=p.x,y=p.y,z=p.z} or nil})
     if #events>128 then table.remove(events) end
 end
 function M.timers(state,cfg,now)
@@ -34,9 +37,13 @@ function M.timers(state,cfg,now)
     if ms==0 then return list end
     for i=#state.radarDeaths,1,-1 do
         local e=state.radarDeaths[i]
-        local left=e.at+ms-now
-        if e.zone==r.key and left>0 then
-            list[#list+1]={name=e.name,named=e.named,id=e.id,seconds=math.ceil(left/1000)}
+        local learned=cfg.radar.learn and state.records and state.records.learned[r.zone]
+        local data=learned and learned[e.name:lower()]
+        local duration=data and data.seconds or ms/1000
+        local left=e.at+duration*1000-now
+        if e.zone==r.key and not e.returned and left>0 then
+            list[#list+1]={name=e.name,named=e.named,id=e.id,seconds=math.ceil(left/1000),
+                interval=duration,learned=data and data.seconds}
         end
     end
     return list

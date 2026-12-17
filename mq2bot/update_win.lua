@@ -1,4 +1,4 @@
--- Windows support for the updater. Loaded on demand by the controller.
+-- Windows support for the updater and optional Discord notifications.
 -- WinHTTP performs the network I/O on its own workers. Lua polls from MQ.
 local ffi=require('ffi')
 local bit=require('bit')
@@ -103,35 +103,75 @@ local function bstr(s)
     return ffi.gc(p,aut.SysFreeString)
 end
 
-function M.open(url,accept)
+local function open(url,accept,payload)
     local ptr=ffi.new('void*[1]')
     check(ole.CoCreateInstance(cls,nil,1,iid,ptr),'Open WinHTTP')
     local r=ffi.gc(ffi.cast('MqbHttp*',ptr[0]),release)
     local v=r.v
     check(v.Timeouts(r,5000,5000,8000,12000),'Set timeouts')
-    check(v.Open(r,bstr('GET'),bstr(url),var(11,-1)),'Open HTTPS request')
+    check(v.Open(r,bstr(payload and 'POST' or 'GET'),bstr(url),var(11,-1)),'Open HTTPS request')
     check(v.AutoLogon(r,2),'Disable automatic credentials')
     check(v.SetOption(r,6,var(11,0)),'Disable redirects')
-    check(v.Header(r,bstr('User-Agent'),bstr('MQ2Bot-Updater')),'Set user agent')
+    check(v.Header(r,bstr('User-Agent'),bstr(payload and 'MQ2Bot' or 'MQ2Bot-Updater')),'Set user agent')
     check(v.Header(r,bstr('Accept'),bstr(accept or '*/*')),'Set format')
     check(v.Header(r,bstr('Cache-Control'),bstr('no-cache')),'Set cache policy')
-    check(v.Send(r,var()),'Send HTTPS request')
+    if payload then
+        check(v.Header(r,bstr('Content-Type'),bstr('application/json; charset=utf-8')),'Set format')
+        local body=var(8)
+        local data=bstr(payload)
+        body.words[0]=data
+        local status=v.Send(r,body)
+        aut.SysFreeString(ffi.gc(data,nil))
+        check(status,'Send HTTPS request')
+    else
+        check(v.Send(r,var()),'Send HTTPS request')
+    end
     return r
+end
+
+function M.open(url,accept) return open(url,accept) end
+
+function M.post(url,payload)
+    local result=ole.CoInitializeEx(nil,2)
+    if result~=-2147417850 then check(result,'Initialize notifications') end
+    local ok,r=pcall(open,url,'application/json',payload)
+    if not ok then
+        if result>=0 then ole.CoUninitialize() end
+        error('Could not start notification',0)
+    end
+    return {http=r,com=result>=0}
+end
+function M.endPost(post)
+    M.close(post.http)
+    if post.com then ole.CoUninitialize() end
 end
 
 function M.close(r)
     release(ffi.gc(r,nil))
 end
 
-function M.poll(r,limit)
+local function status(r)
     local done=ffi.new('int16_t[1]')
-    check(r.v.Wait(r,var(3,0),done),'GitHub request')
+    check(r.v.Wait(r,var(3,0),done),'HTTPS request')
     if done[0]==0 then return end
     local code=ffi.new('int[1]')
     check(r.v.Status(r,code),'Read status')
-    if code[0]~=200 then
-        local why=(code[0]==403 or code[0]==429) and '. GitHub limit reached. Try later.' or '. Try again later.'
-        error('GitHub HTTP '..code[0]..why,0)
+    return tonumber(code[0])
+end
+function M.postStatus(post)
+    local code=status(post.http)
+    if code==429 then
+        local ok,body=pcall(readBody,post.http,16384)
+        return code,ok and tonumber(body:match('"retry_after"%s*:%s*([%d%.]+)')) or 60
+    end
+    return code
+end
+function M.poll(r,limit)
+    local code=status(r)
+    if not code then return end
+    if code~=200 then
+        local why=(code==403 or code==429) and '. GitHub limit reached. Try later.' or '. Try again later.'
+        error('GitHub HTTP '..code..why,0)
     end
     return readBody(r,limit)
 end

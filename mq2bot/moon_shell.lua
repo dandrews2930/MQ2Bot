@@ -15,6 +15,7 @@ function M.reset()
     View.reset()
 end
 function M.bots() page='Bots' end
+function M.session() page='Session' end
 function M.openRadar(state,cfg)
     if not M.supported() then
         state.addLog('warn','Radar requires the ImGui drawing API.')
@@ -167,6 +168,7 @@ end
 local function main(state,cfg,panels,filter)
     header(state,cfg)
     local msg=Update.busy and Update.status or state.pauseReason or (state.saveFailed and state.saveNotice)
+        or (state.watch and state.watch.untilMs and require('mq').gettime()<state.watch.untilMs and state.watch.notice)
         or state.hold or Update.status
     if msg then
         local x,y,w=D.canvas()

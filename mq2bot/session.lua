@@ -6,7 +6,7 @@ local M = {}
 
 function M.reset(state)
     state.stats = {kills=0, named=0, loots=0, units=0, deaths=0, value=0, skips=0,
-        elapsed=0, xp=0, aa=0, cash=0, nextSample=0, engaged={}, counted={}}
+        elapsed=0, xp=0, aa=0, cash=0, damage=0, personal=0, nextSample=0, engaged={}, counted={}}
 end
 
 local function sample()
@@ -100,10 +100,15 @@ function M.drop(state, item, result)
         stats.loots = stats.loots + 1
         stats.units = stats.units + qty
         stats.value = stats.value + value
+        if state.notifications then
+            local drops=state.notifications.drops
+            if #drops<100 then drops[#drops+1]={name=item.name,qty=qty} end
+        end
     end
     table.insert(state.history, 1, {date=os.date('%Y-%m-%d'), time=os.date('%H:%M:%S'), zone=T.Zone.ShortName() or '?',
         name=item.name, qty=qty, result=result, value=value, corpse=item.source or '?'})
     if #state.history > 500 then table.remove(state.history) end
+    if state.records then state.records.dirty=true end
 end
 
 local function field(text)

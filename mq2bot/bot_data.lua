@@ -178,14 +178,26 @@ M.slots=Items.slots
 -- existing comparison is kept, so the window does not rebuild and reshuffle
 -- several times a second.
 local function signature(state,cfg,item)
-    local parts={item.id,item.name,item.stack}
+    -- A cursor can appear before the client supplies the level and slot data.
+    -- Include those values but ignore the fluctuating display link.
+    local parts={item.id,item.name,item.stack,item.req,table.concat(item.slots,',')}
+    for _,key in ipairs({'hp','ac','mana','endurance','damage','delay','allClasses','allRaces'}) do
+        parts[#parts+1]=tostring(item[key])
+    end
+    for _,set in ipairs({item.classes,item.races}) do
+        local list={}
+        for key in pairs(set) do list[#list+1]=key end
+        table.sort(list)
+        parts[#parts+1]=table.concat(list,',')
+    end
     local keys={}
     for k in pairs(state.botCache) do keys[#keys+1]=k end
     table.sort(keys)
     for _,k in ipairs(keys) do
         local b=state.botCache[k]
         local group,source=M.placement(state,cfg,b.name)
-        parts[#parts+1]=table.concat({k,tostring(b.scanned),tostring(group),tostring(source)},':')
+        parts[#parts+1]=table.concat({k,tostring(b.scanned),tostring(group),tostring(source),
+            tostring(b.level),tostring(b.class),tostring(b.race)},':')
     end
     return table.concat(parts,'|')
 end

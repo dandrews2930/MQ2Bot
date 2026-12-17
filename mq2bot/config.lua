@@ -104,7 +104,10 @@ function M.defaults()
             landscape = true,
             focus = 'Auto',
         },
-        radar = {seconds={}, trail=true},
+        radar = {seconds={}, trail=true, learn=true},
+        monitor = {dps=true, gap=8, compact=false, named=false, sound=true, radius=1000,
+            discord=false, death=true, full=true, drops=true, namedDiscord=false, rare={}},
+        zones = {enabled=false, pause=true, saved={}},
         debug = false,
     }
 end
@@ -242,6 +245,7 @@ end
 
 function M.save(cfg)
     if not cfg.profile or cfg.profile~=M.identity() then return false,'Wait for the active character profile.' end
+    require('zone_profiles').saving(cfg)
     cfg.revision = (cfg.revision or 0)+1
     local ok, err = pcall(mq.pickle, filename(cfg.profile), cfg)
     if not ok then
