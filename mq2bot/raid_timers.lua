@@ -2,6 +2,7 @@
 -- drives requests. A new snapshot replaces the last one only after validation.
 local mq=require('mq')
 local JSON=require('timer_json')
+local Drops=require('raid_drops')
 local M={}
 local root='https://deletar.duckdns.org/raid-'
 local ttl=75
@@ -137,30 +138,86 @@ local function close(t)
         t.win.endRequest(r)
     end
 end
+local function cancelProfile(t)
+    local d=t.loading
+    if not d then return end
+    close(d)
+    d.task,t.loading=nil,nil
+end
+function M.showLoot(t,b)
+    t.detail=b and {b=b,query='',page=1} or nil
+end
 function M.stop(s)
     local t=s.timers
     if not t then return end
+    cancelProfile(t)
+    if t.detail then t.detail.pending=nil end
     if t.task then t.nextFetch=math.max(t.nextFetch,t.refreshAt) end
     close(t)
     t.task,t.seen,t.kind=nil,nil,nil
 end
-local function fetch(t,kind)
+local function fetch(t,kind,zone)
     t.win=t.win or require('update_win')
     t.kind=kind
-    t.request=t.win.getJSON(root..kind..'.json')
+    if zone and (#zone>40 or not zone:match('^[%w_]+$')) then error('Invalid zone',0) end
+    local file=zone and ('profiles/'..zone) or kind
+    t.request=t.win.getJSON(root..file..'.json')
     local started=mq.gettime()
     local bytes
     repeat
         coroutine.yield()
         if mq.gettime()-started>22000 then error('Request timed out',0) end
-        bytes=t.win.pollJSON(t.request,kind=='catalog' and 2097152 or 1048576)
+        bytes=t.win.pollJSON(t.request,kind=='status' and 1048576 or 2097152)
     until bytes
     close(t)
     coroutine.yield()
     local at=mq.gettime()
-    return M.parse(kind,bytes,function()
+    local function checkpoint()
         if mq.gettime()-at>=4 then coroutine.yield() at=mq.gettime() end
-    end)
+    end
+    if zone then return Drops.parse(bytes,checkpoint) end
+    return M.parse(kind,bytes,checkpoint)
+end
+-- Keep this request separate so a slow zone never blocks status checks.
+local function profileTick(s,t,now)
+    local d=t.detail
+    if t.loading~=d then cancelProfile(t) end
+    if not d then return end
+    if d.pending then
+        local item=d.pending
+        d.pending=nil
+        d.success,d.note=Drops.inspect(s,item)
+        d.selected=item
+    end
+    if d.rows or d.error then return end
+    local zone=d.b.zone
+    t.cache=t.cache or {}
+    local profiles
+    if not d.task then
+        for i=#t.cache,1,-1 do
+            local c=t.cache[i]
+            if now-c.at>600000 or (c.zone==zone and d.retry) then table.remove(t.cache,i)
+            elseif c.zone==zone then profiles=c.profiles end
+        end
+        if not profiles then
+            d.win,t.loading=t.win,d
+            d.task=coroutine.create(fetch)
+        end
+    end
+    if d.task then
+        local ok,result=coroutine.resume(d.task,d,'profiles',zone)
+        if ok and coroutine.status(d.task)~='dead' then return end
+        cancelProfile(t)
+        if not ok then
+            d.error='Could not load this zone from Deletar. Try again shortly.'
+            return
+        end
+        profiles=result
+        table.insert(t.cache,1,{zone=zone,at=now,profiles=profiles})
+        t.cache[4]=nil
+    end
+    d.rows,d.error=Drops.rows(profiles,d.b.id)
+    if d.rows then Drops.filter(d) end
 end
 local function refresh(t)
     if not t.catalog or mq.gettime()>=(t.catalogAt or 0)+1800000 then
@@ -177,7 +234,7 @@ function M.tick(s,cfg,now)
     local t=s.timers
     if not t then return end
     if not t.seen or not s.uiOpen or now-t.seen>600 then
-        if t.task then M.stop(s) end
+        if t.task or t.loading or (t.detail and t.detail.pending) then M.stop(s) end
         return
     end
     if not t.task and now>=t.nextFetch then
@@ -196,6 +253,7 @@ function M.tick(s,cfg,now)
             t.task,t.kind=nil,nil
         end
     end
+    profileTick(s,t,now)
     local wall=os.time()
     if t.catalog and (t.dirty or not t.view or t.view.live~=M.fresh(t.feed,wall)
             or (t.view.soon and t.view.soon.due<=wall)) then

@@ -1,4 +1,4 @@
-# MQ2Bot 2.0.0
+# MQ2Bot 2.1.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -37,6 +37,15 @@ Open **Raid Timers** or run `/mq2bot timers`. This read-only view of [Deletar's 
 - Search by boss, zone name, short name, expansion or NPC ID. Use **All NPCs** to include other entries in the catalog. Star a row or click **Watch** in Classic to save your current settings and pin the entry under **Watching** for this profile.
 - **Up now** means the last fresh server check saw the boss alive. **Timers** shows countdowns and local times. **Next roll** may produce a placeholder. **Due now** means the time has passed and a spawn still needs confirmation.
 - **Asleep** means the zone is inactive. **Other** includes events, instances, locked content and unconfirmed data. After 75 seconds without fresh status, live sightings switch to **Unknown**. The tab retries temporary errors automatically.
+
+### Check boss drops
+
+1. Click a **boss name** in Raid Timers. MQ2Bot requests the public zone profile from Deletar and finds the boss by NPC ID. You can be anywhere in the game, even while Boss Farm is disabled. The last three zones are cached in memory for up to ten minutes.
+2. Search by item name or ID. The percentage is the chance of at least one copy per kill. A range varies with boss level. Scripted rewards may be absent from the published list.
+3. Click an **item name** to open its EQ inspection window. MQ2Bot reads the local MQ2LinkDB database by item ID when available, then tries the plugin's exact-name lookup if needed. It checks both ID and name before opening the link. It leaves your plugin settings, target and loot rules alone.
+4. Click **Back to timers** to return to your search and page. The star next to each boss still controls your watchlist.
+
+If the local link is missing or mismatched, the drop list stays available. Check that MQ2LinkDB is loaded and has the item. Wait for active bot gear scans or transfers to finish before inspecting a drop.
 
 ## Camp radar
 

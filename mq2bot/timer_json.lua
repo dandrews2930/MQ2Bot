@@ -1,6 +1,5 @@
--- Read the two public timer documents without installing a JSON plugin.
--- The feeds contain integral IDs, levels and epoch seconds. Reject other
--- number formats, duplicate keys, deep objects and partial documents.
+-- Read public timer documents without installing a JSON plugin. Only zone
+-- profiles need fractional numbers for drop percentages.
 local M={}
 local null={}
 local escapes={['"']='"',['\\']='\\',['/']='/',b='\b',f='\f',n='\n',r='\r',t='\t'}
@@ -13,7 +12,7 @@ local function utf8(n)
 end
 local function invalid() error('Invalid raid timer document',0) end
 
-function M.decode(s,checkpoint)
+function M.decode(s,checkpoint,fractions)
     local i,count=1,0
     local function peek()
         i=s:find('[^ \t\r\n]',i) or #s+1
@@ -89,7 +88,22 @@ function M.decode(s,checkpoint)
         local n=s:match('^%-?%d+',i)
         if not n or #n>15 or n:find('^%-?0%d') then invalid() end
         i=i+#n
-        return tonumber(n)
+        if fractions then
+            local start=i-#n
+            if s:sub(i,i)=='.' then
+                local fraction=s:match('^%.%d+',i) or invalid()
+                i=i+#fraction
+            end
+            if s:sub(i,i):match('[eE]') then
+                local exp=s:match('^[eE][+-]?%d+',i) or invalid()
+                i=i+#exp
+            end
+            if i-start>32 then invalid() end
+            n=s:sub(start,i-1)
+        end
+        local number=tonumber(n)
+        if not number or math.abs(number)==math.huge then invalid() end
+        return number
     end
     local result=value(0)
     if peek()~='' then invalid() end

@@ -1,6 +1,8 @@
-# MQ2Bot 2.0.0
+# MQ2Bot 2.1.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.1.0** · [Check boss drops](mq2bot/README.md#check-boss-drops) from Raid Timers. Click a boss name to see Deletar's drop list and odds, then click an item to inspect it in EQ through MQ2LinkDB. Works from any zone in Moonlit Keep, Classic and Corner mode.
 
 **New in 2.0.0** · Click **Corner** to fit the current tab into a 400 × 300 window. **Expand** restores its previous size and position. Use `/mq2bot corner` to toggle it with a hotkey.
 
