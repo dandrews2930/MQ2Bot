@@ -9,6 +9,7 @@ local Loot = require('loot')
 local Camp = require('camp')
 local Buffs = require('upkeep')
 local Groups = require('roster')
+local Raid = require('raid_tools')
 local Session = require('session')
 local Recovery = require('recovery')
 local Readiness = require('readiness')
@@ -72,6 +73,7 @@ function M.start(state, cfg)
 
     state.pauseReason, state.death, state.deathEvent = nil,nil,false
     state.engaged = true
+    state.refillStopped = false
     state.paused = false
     state.startedAt = mq.gettime()
     state.rosterPoll, state.nextGroupCheck = 0, 0
@@ -118,6 +120,7 @@ function M.pause(state, reason)
 end
 
 function M.stop(state)
+    Raid.stopRefill(state)
     Groups.cancel(state)
     state.pauseReason, state.death, state.deathEvent = nil,nil,false
     if not state.engaged then
@@ -195,6 +198,12 @@ local function tick(state, cfg)
         and not state.buffWork and not state.lootBusy and not state.autoMem)
     if not state.engaged then return end
     Readiness.tick(state,cfg,now,peaceful)
+    if peaceful and Raid.holding(state,cfg,now) then
+        state.hold='Refilling saved raid'
+        if state.raidJob and not state.lootBusy and not state.lootCorpse and not state.transfer then
+            state.maintenance=true
+        end
+    end
     local pause=Emergency.tick(state,cfg,now,peaceful)
     if pause then M.pause(state,pause) return end
     if cfg.rotation.enabled and cfg.rotation.auto and cfg.combat.enabled and peaceful

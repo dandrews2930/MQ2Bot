@@ -110,7 +110,12 @@ function M.tick(state, cfg, now, quiet)
         if row.label == 'Missing' or row.label == 'Spawned' then missing = true end
     end
     state.roster, state.rosterPoll = rows, now + 1000
-    local auto = cfg.groups.maintain and cfg.combat.useBots and state.engaged
+    -- A raid bot can remain listed in its group after death. Give the raid
+    -- controller sole responsibility for automatic orders in a saved raid.
+    local raid=cfg.raid
+    local raidRefill=raid and raid.maintain and raid.saved[raid.selected] and T.Raid
+        and (tonumber(T.Raid.Members()) or 0)>0 and not state.refillStopped
+    local auto = cfg.groups.maintain and cfg.combat.useBots and state.engaged and not raidRefill
     if state.groupAction or (auto and quiet and missing and now >= state.nextGroupCheck) then
         if not state.groupJob then
             state.groupJob = {group=group, i=1, next=0, auto=not state.groupAction}

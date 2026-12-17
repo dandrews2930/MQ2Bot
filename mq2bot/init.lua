@@ -76,6 +76,7 @@ local function handleCommand(...)
         if Bot.start(State, cfg) then Records.begin(State) end
     elseif sub == 'pause' then
         State.keyJob,State.raidJob,State.raidRequest=nil,nil,nil
+        if not State.engaged then Raid.stopRefill(State) end
         Bot.pause(State)
     elseif sub == 'stop' then
         State.keyJob,State.raidJob,State.raidRequest=nil,nil,nil

@@ -1,6 +1,8 @@
-# MQ2Bot 1.7.0
+# MQ2Bot 1.7.1
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Post-combat raid recovery** works after manual boss fights even with hunting idle. As raid leader, save a plan and enable **Bots → Raid → Plan → Refill saved raid**. MQ2Bot respawns your missing bots by name while the raid stays locked. Invitations for bots that lost their seats wait for an unlocked raid with space. [Raid refill details](mq2bot/README.md#raid-and-gear).
 
 **Faster raid fill** uses a 150 ms command delay and can spawn more bots while an invitation is pending. Adjust **Bots → Raid → Plan → Fill delay** for your server.
 

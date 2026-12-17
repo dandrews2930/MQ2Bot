@@ -533,15 +533,26 @@ local function raidPage(s,cfg)
         local old=raid.maintain
         raid.maintain=I.Checkbox('Refill saved raid',raid.maintain)
         if old~=raid.maintain then
+            s.refillStopped,s.afterRaid=false,nil
             if raid.selected=='' then raid.maintain=false s.raidNote='Save a layout before enabling refill.'
             else save(s) end
+        end
+        if raid.maintain then
+            if s.refillStopped then
+                I.TextDisabled('Auto refill stopped.') I.SameLine()
+                if I.SmallButton('Resume refill') then s.refillStopped=false end
+            elseif s.paused then I.TextDisabled('Auto refill paused.')
+            elseif s.raidJob and s.raidJob.auto then I.TextDisabled('Restoring missing raid bots...')
+            elseif s.afterRaid and s.afterRaid.unlock then I.TextDisabled('Waiting for an unlocked raid with space to invite.')
+            elseif s.afterRaid then I.TextDisabled('Checking missing bots when combat and looting end.')
+            else I.TextDisabled('Watching for the end of combat, including manual fights.') end
         end
         I.SetNextItemWidth(182)
         raid.fillDelay=I.SliderInt('Fill delay',Raid.delay(raid),100,1000,'%d ms')
         raid.fillDelay=Raid.delay(raid)
         I.SameLine()
         if I.SmallButton('Save speed') then save(s) end
-        I.TextWrapped('Lower delays fill faster. Raise the delay if your server misses orders. Fill needs an unlocked raid. Lock it to apply groups. Refill uses the saved plan between fights with Use EQEmu bots on.')
+        I.TextWrapped('As raid leader, you can auto-respawn saved bots in a locked raid. Unlock to invite missing members or use Fill missing. Raise the delay if your server misses orders.')
         I.SetNextItemWidth(175)
         ui.add=I.InputTextWithHint('##known_name','Exact bot name',ui.add)
         I.SameLine()
