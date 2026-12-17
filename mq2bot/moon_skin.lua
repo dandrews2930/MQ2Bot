@@ -15,7 +15,7 @@ local floor,min,max=math.floor,math.min,math.max
 local function fontPixels(size)
     size=size or 14
     -- A little extra height keeps small labels legible on the in-game atlas.
-    return size+(size<=12 and 1 or size<=24 and 2 or 0)
+    return max(8/I.scale,size+(size<=12 and 1 or size<=24 and 2 or 0))
 end
 local colors={}
 -- ImDrawList colors are ABGR. Cache the byte swap for the small fixed palette.
@@ -151,6 +151,8 @@ local paths={
     Settings={{1,4,4,4},{8,4,15,4},{1,8,9,8},{13,8,15,8},{1,12,4,12},{8,12,15,12}},
     Update={{8,1,8,11},{4,7,8,11,12,7},{2,10,2,14,14,14,14,10}},
     HUD={{1,2,15,2,15,14,1,14,1,2},{4,5,8,5,8,9,4,9,4,5},{10,11,12,11}},
+    Corner={{1,1,15,1,15,15,1,15,1,1},{8,3,13,3,13,8,8,8,8,3},{3,13,6,10}},
+    Expand={{1,6,1,1,6,1},{10,1,15,1,15,6},{15,10,15,15,10,15},{6,15,1,15,1,10}},
     Pause={{6,3,6,13},{10,3,10,13}},Stop={{3,3,13,3,13,13,3,13,3,3}},
     Start={{4,2,13,8,4,14,4,2}},close={{3,3,13,13},{3,13,13,3}},
     left={{10,3,5,8,10,13}},right={{6,3,11,8,6,13}},

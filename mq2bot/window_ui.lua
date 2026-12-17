@@ -4,7 +4,9 @@ local I=require('ImGui')
 local mq=require('mq')
 local M=setmetatable({scale=1,alpha=1},{__index=I})
 local floor,min,max=math.floor,math.min,math.max
-local sizes,active,drag={},nil,nil
+local sizes,active,drag={},nil,{}
+local corners={'Top right','Top left','Bottom right','Bottom left'}
+local minScale=40
 local function clamp(n,lo,hi,default)
     return min(hi,max(lo,tonumber(n) or default))
 end
@@ -36,27 +38,68 @@ function M.PushStyleVar(k,a,b)
     else I.PushStyleVar(k,a*M.scale) end
 end
 function M.reset()
-    sizes,drag={},nil
+    sizes,drag={},{}
+end
+
+-- WorkPos is a screen coordinate. In windowed EQ the game can be offset
+-- from the desktop origin, even when it is on the primary display.
+local function workArea()
+    if not I.SetNextWindowPos then return end
+    local view=I.GetMainViewport and I.GetMainViewport()
+    local pos=view and (view.WorkPos or view.Pos)
+    local size=view and (view.WorkSize or view.Size)
+    if not size and I.GetIO then size=I.GetIO().DisplaySize end
+    if not size or size.x<=0 or size.y<=0 then return end
+    return pos and pos.x or 0,pos and pos.y or 0,size.x,size.y
+end
+local function place(x,y,w,h,width,height,anchor,restore)
+    local dx,dy=max(0,w-width),max(0,h-height)
+    if anchor then
+        local mx,my=min(10,dx/2),min(10,dy/2)
+        x=x+(anchor:find('left',1,true) and mx or dx-mx)
+        y=y+(anchor:find('Bottom',1,true) and dy-my or my)
+    else
+        x=clamp(restore and restore.x,x,x+dx,x+dx/2)
+        y=clamp(restore and restore.y,y,y+dy,y+dy/2)
+    end
+    I.SetNextWindowPos(floor(x),floor(y),ImGuiCond.Always or 1)
 end
 
 -- Apply a size once when switching profiles or changing scale. Subsequent
 -- frames leave the window free to resize via the usual corner grip.
 function M.prepare(ui,classic)
-    local key=classic and 'classicSize' or 'moonSize'
+    local normal=classic and 'classicSize' or 'moonSize'
+    local corner=ui.corner==true
+    local key=corner and (classic and 'classicCornerSize' or 'moonCornerSize') or normal
     local now=mq.gettime()
-    local scale=I.SetWindowFontScale and clamp(ui.scale,65,125,100)/100 or 1
-    local last=sizes[key]
+    local percent=corner and clamp(ui.cornerScale,minScale,75,50) or clamp(ui.scale,minScale,125,100)
+    local scale=I.SetWindowFontScale and percent/100 or 1
+    local last=sizes[normal]
     if not last or last.ui~=ui then
         last={ui=ui,hover=now}
-        sizes[key]=last
+        sizes[normal]=last
     end
-    if last.scale~=scale or last.reset then
+    local x,y,w,h
+    if corner or last.corner or last.reset then x,y,w,h=workArea() end
+    local anchor=corner and (ui.cornerPosition or corners[1]) or nil
+    local snap=corner and (anchor~=last.anchor or w~=last.w or h~=last.h or x~=last.x or y~=last.y)
+    local switch=corner~=last.corner
+    if last.scale~=scale or switch or last.reset or snap then
         local prev=not last.reset and ui[key]
-        local width=prev and prev.w or (classic and 720 or 1000)
-        local height=prev and prev.h or (classic and 720 or 746)
-        local force=last.reset or prev or scale~=1 or last.scale
-        I.SetNextWindowSize(ImVec2(floor(width*scale+.5),floor(height*scale+.5)),
+        local width=prev and prev.w or (corner and 800 or classic and 720 or 1000)
+        local height=prev and prev.h or (corner and 600 or classic and 720 or 746)
+        width,height=floor(width*scale+.5),floor(height*scale+.5)
+        local force=corner or last.reset or prev or scale~=1 or last.scale
+        I.SetNextWindowSize(ImVec2(width,height),
             force and (ImGuiCond.Always or 1) or ImGuiCond.FirstUseEver)
+        if x and (corner or last.corner or last.reset) then
+            place(x,y,w,h,width,height,anchor,prev)
+        end
+        if switch and (corner or last.corner) and I.SetNextWindowCollapsed then
+            I.SetNextWindowCollapsed(false,ImGuiCond.Always or 1)
+        end
+        if switch then last.hover=now end
+        last.corner,last.anchor,last.x,last.y,last.w,last.h=corner,anchor,x,y,w,h
         last.scale,last.reset=scale,nil
     end
     if I.SetNextWindowSizeConstraints then
@@ -86,6 +129,8 @@ function M.prepare(ui,classic)
             push(ImGuiStyleVar.ItemSpacing,8*scale,4*scale)
         end
     end
+    -- Keep ImGui's normal saved placement intact while using the same tab IDs.
+    return corner and ImGuiWindowFlags and ImGuiWindowFlags.NoSavedSettings or 0
 end
 function M.enter(visible)
     if I.SetWindowFontScale then I.SetWindowFontScale(M.scale) end
@@ -96,6 +141,10 @@ function M.enter(visible)
             local prev=active.ui[active.key]
             if not prev or math.abs(prev.w*M.scale-w)>.55 or math.abs(prev.h*M.scale-h)>.55 then
                 active.ui[active.key]={w=w/M.scale,h=h/M.scale}
+            end
+            if not active.last.corner and I.GetWindowPos then
+                local size=active.ui[active.key]
+                size.x,size.y=I.GetWindowPos()
             end
         end
     end
@@ -111,17 +160,29 @@ function M.leave()
     active,M.scale,M.alpha=nil,1,1
 end
 
+local function scalePicker(ui,key,label,limit,buttons)
+    M.SetNextItemWidth(196)
+    local value,changed=I.SliderInt(label,drag[key] or ui[key],minScale,limit,'%d%%')
+    if changed then drag[key]=clamp(value,minScale,limit,ui[key]) end
+    if drag[key] and (not I.IsItemActive or not I.IsItemActive()) then ui[key],drag[key]=drag[key],nil end
+    for _,n in ipairs(buttons) do
+        I.SameLine()
+        if I.SmallButton(n..'%') then ui[key],drag[key]=n,nil end
+    end
+end
 function M.controls(ui)
     if I.SetWindowFontScale then
-        M.SetNextItemWidth(196)
-        local value,changed=I.SliderInt('Window scale',drag or ui.scale,65,125,'%d%%')
-        if changed then drag=clamp(value,65,125,100) end
-        if drag and (not I.IsItemActive or not I.IsItemActive()) then ui.scale,drag=drag,nil end
-        I.SameLine()
-        if I.SmallButton('75%') then ui.scale,drag=75,nil end
-        I.SameLine()
-        if I.SmallButton('100%') then ui.scale,drag=100,nil end
+        scalePicker(ui,'scale','Window scale',125,{75,100})
+        scalePicker(ui,'cornerScale','Corner scale',75,{40,50,60})
     end
+    M.SetNextItemWidth(196)
+    if I.BeginCombo('Corner position',ui.cornerPosition) then
+        for _,name in ipairs(corners) do
+            if I.Selectable(name,ui.cornerPosition==name) then ui.cornerPosition=name end
+        end
+        I.EndCombo()
+    end
+    I.TextWrapped('Corner keeps this tab open. Click Expand or use /mq2bot full to return.')
     M.SetNextItemWidth(196)
     ui.opacity=clamp((I.SliderInt('Window opacity',ui.opacity,30,100,'%d%%')),30,100,100)
     ui.fade=I.Checkbox('Fade when mouse leaves',ui.fade)
@@ -131,7 +192,9 @@ function M.controls(ui)
         I.TextWrapped('Hover over the main window to restore its normal opacity.')
     end
     if I.SmallButton('Reset size and opacity') then
-        ui.scale,ui.opacity,ui.idleOpacity,ui.fade,drag=100,100,65,false,nil
+        ui.scale,ui.opacity,ui.idleOpacity,ui.fade,drag=100,100,65,false,{}
+        ui.corner,ui.cornerScale,ui.cornerPosition=false,50,corners[1]
+        ui.classicCornerSize,ui.moonCornerSize=nil,nil
         if active then active.last.reset=true end
     end
     I.TextDisabled('Drag a corner to resize. Save settings to keep these preferences.')

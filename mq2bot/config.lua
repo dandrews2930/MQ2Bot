@@ -101,6 +101,7 @@ function M.defaults()
         ui = {
             openOnStart = true,
             scale = 100, opacity = 100, fade = false, idleOpacity = 65,
+            corner = false, cornerScale = 50, cornerPosition = 'Top right',
             hud = false,
             classic = false,
             theme = 'Midnight Gold',

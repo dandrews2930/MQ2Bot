@@ -61,13 +61,21 @@ function M.appearance(ui)
 end
 
 local function button(label,icon,x,y,w,primary,tip)
-    local press,over=D.hit('btn_'..icon,x,y,w,30,tip)
+    local small=I.scale<.6
+    local height=small and 40 or 30
+    local cy=y+15
+    y=cy-height/2
+    local press,over=D.hit('btn_'..icon,x,y,w,height,tip)
     local c=primary and D.gold or D.ink
     if over then c=icon=='Stop' and D.red or D.gold end
-    D.box(x,y,w,30,over and D.hover or primary and D.sel or D.panel,5)
-    D.border(x,y,w,30,over and c or primary and D.rim or D.line,5)
-    D.icon(icon,x+(label=='' and w/2 or 17),y+15,15,c)
-    D.text(x+29,y+15,label,c,14,w-36,'center')
+    D.box(x,y,w,height,over and D.hover or primary and D.sel or D.panel,5)
+    D.border(x,y,w,height,over and c or primary and D.rim or D.line,5)
+    if small and label~='' then
+        D.text(x+2,cy,label,c,math.ceil(9/I.scale)-2,w-4,'center')
+    else
+        D.icon(icon,x+(label=='' and w/2 or 17),cy,small and 20 or 15,c)
+        D.text(x+29,cy,label,c,14,w-36,'center')
+    end
     return press
 end
 local function header(state,cfg)
@@ -92,6 +100,10 @@ local function header(state,cfg)
         if on then D.border(px,y+15,bw,26,D.rim,4) end
         D.text(px,cy,label,on and D.gold or D.muted,13,bw,'center')
     end
+    local corner=cfg.ui.corner
+    local label=corner and 'Expand' or 'Corner'
+    local tip=corner and 'Restore normal size and position  /  /mq2bot full' or 'Shrink this tab into a screen corner  /  /mq2bot corner'
+    if button(label,label,bx+138,y+13,99,corner,tip) then cfg.ui.corner=not corner end
     local right=x+w-14
     if state.engaged then
         if button('','Stop',right-36,y+13,36,false,'Stop all active modules') then state.uiCommand='stop' end
@@ -106,9 +118,15 @@ local function header(state,cfg)
         state.uiCommand=Update.busy and 'cancelupdate' or 'update'
     end
     local status,color=View.status(state,cfg)
-    local sw=math.min(D.width(status,14)+1,right-126-(bx+130))
-    D.glow(right-125-sw,cy,color)
-    D.text(right-112-sw,cy,status,color,14,sw)
+    local sw=math.min(D.width(status,14)+1,right-126-(bx+254))
+    if sw>28 then
+        D.glow(right-125-sw,cy,color)
+        D.text(right-112-sw,cy,status,color,14,sw)
+    else
+        local cx=(bx+237+right-94)/2
+        D.glow(cx,cy,color)
+        D.hit('compact_status',cx-9,cy-10,18,20,status)
+    end
     D.finish(x,y,w,56)
 end
 local function sidebar(cfg,narrow)
@@ -225,8 +243,8 @@ function M.draw(state,cfg,panels,filter)
         cfg.ui.hud=open
     end
     if state.uiOpen then
-        I.prepare(cfg.ui,false)
-        local open,visible=I.Begin('MQ2Bot   /   Moonlit Keep   v'..Update.version..'###MQ2BotV1',true,ImGuiWindowFlags.NoScrollbar)
+        local flags=I.prepare(cfg.ui,false)
+        local open,visible=I.Begin('MQ2Bot   /   Moonlit Keep   v'..Update.version..'###MQ2BotV1',true,ImGuiWindowFlags.NoScrollbar+flags)
         I.enter(visible)
         if visible then main(state,cfg,panels,filter) end
         I.leave()

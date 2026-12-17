@@ -102,6 +102,9 @@ local function handleCommand(...)
         if args[2]=='cancel' then Update.cancel(State) else Update.start(State,cfg) end
     elseif sub == 'cancelupdate' then
         Update.cancel(State)
+    elseif sub=='corner' or sub=='full' then
+        cfg.ui.corner=sub=='corner' and not cfg.ui.corner
+        State.uiOpen=true
     elseif sub == 'hud' then
         cfg.ui.hud = not cfg.ui.hud
     elseif sub == 'bar' then
@@ -182,7 +185,7 @@ local function handleCommand(...)
     elseif sub == '' then
         State.uiOpen = not State.uiOpen
     else
-        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|follow|farm|timers|rescan|hud|bar|bots|gear|key|hotkeys|radar|dps|alerts|discord|history|zones|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
+        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|follow|farm|timers|rescan|corner|full|hud|bar|bots|gear|key|hotkeys|radar|dps|alerts|discord|history|zones|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
     end
 end
 

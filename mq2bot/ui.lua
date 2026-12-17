@@ -503,6 +503,8 @@ local function drawHeader(state, cfg)
             state.uiCommand = 'start'
         end
     end
+    imgui.SameLine()
+    if imgui.Button(cfg.ui.corner and 'Expand' or 'Corner',ImVec2(90,0)) then cfg.ui.corner=not cfg.ui.corner end
     cfg.nav.useWarp = imgui.Checkbox('Use MQ2RWarp', cfg.nav.useWarp)
     imgui.SameLine()
     cfg.combat.useBots = imgui.Checkbox('Use EQEmu bots', cfg.combat.useBots)
@@ -548,8 +550,8 @@ function M.draw(state, cfg)
         return
     end
 
-    imgui.prepare(cfg.ui,true)
-    local open, visible = imgui.Begin('MQ2 Bot', state.uiOpen)
+    local flags=imgui.prepare(cfg.ui,true)
+    local open, visible = imgui.Begin('MQ2 Bot', state.uiOpen, flags)
     imgui.enter(visible)
     if not open then
         state.uiOpen = false

@@ -1,4 +1,4 @@
-# MQ2Bot 1.10.0
+# MQ2Bot 2.0.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -18,11 +18,17 @@ The artwork is drawn in ImGui. The update includes everything it needs. Older cl
 
 ## Window size and opacity
 
-Open **Settings → Appearance** in Moonlit Keep or Classic. **Window scale** changes the main window, fonts, buttons and layout together. Try **75%** or choose 65–125% and release the slider to apply it. You can still drag a corner to resize. **100%** restores normal scale.
+Click **Corner** in the header or run `/mq2bot corner` to move the current tab into the upper right of the game window. It starts at 400 × 300 pixels. Click **Expand** or use `/mq2bot full` to restore your previous size and position. You can switch back and forth while hunting.
+
+Both Moonlit Keep and Classic have the following controls under **Settings → Appearance**.
+
+- **Window scale** adjusts the normal window, fonts, buttons and layout together from 40% to 125%. **100%** restores normal scale.
+- **Corner scale** runs from 40% to 75%. Starting from the default dimensions, **40%** gives you 320 × 240, **50%** gives you 400 × 300 and **60%** gives you 480 × 360. Release the slider to apply the new scale. For easier reading, start at 50% and expand for detailed edits.
+- **Corner position** picks any of the four corners of the game window. You can still drag the title bar to move the window and drag the edge to resize it. The normal and corner windows remember their sizes separately. Entering Corner again snaps it to your chosen corner.
 
 **Window opacity** controls the whole window. Enable **Fade when mouse leaves** to dim it after a short delay. Set **Background opacity** lower than your normal opacity. Hover over the main window to restore it. The HUD, DPS meter and bot orders bar keep their own size and visibility.
 
-Click **Save settings** to remember your choices for this profile. **Reset size and opacity** returns the current layout to its default dimensions, 100% scale, full opacity and no fade.
+Click **Save settings** to remember your choices for this profile, including whether to open in Corner mode. **Reset size and opacity** restores the default dimensions, normal view, 100% scale, full opacity and no fade.
 
 ## Raid Timers
 
@@ -374,6 +380,8 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot autobuild off` | Return to the manual list, leaving Enable rotation unchanged |
 | `/mq2bot bags` | Refresh the Inventory snapshot |
 | `/mq2bot hud` | Toggle the compact HUD |
+| `/mq2bot corner` | Toggle Corner mode on the main window without changing tabs or automation. |
+| `/mq2bot full` | Open the main window at its normal scale and size. |
 | `/mq2bot bots` | Open the bot editor |
 | `/mq2bot gear` | Open raid gear scans, comparisons and handoffs |
 | `/mq2bot farm` | Open the Boss Farm planner. Enable the mode and use Start route to run it. |
