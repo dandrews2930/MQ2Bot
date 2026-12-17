@@ -62,6 +62,7 @@ local function snapshot(cfg)
 end
 function M.status(state,cfg)
     if state.paused then return 'Paused',D.amber end
+    if state.farm then return 'Boss Farm',D.gold end
     if not state.engaged then return 'Idle',D.muted end
     if state.transfer then return 'Looting',D.green end
     if state.lootBusy then

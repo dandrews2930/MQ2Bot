@@ -19,8 +19,7 @@ function M.stats(t)
     return result
 end
 
-function M.cursor()
-    local c=mq.TLO.Cursor
+function M.read(c)
     local id=tonumber(c.ID()) or 0
     if id<1 then return end
     local name=c.Name()
@@ -29,10 +28,14 @@ function M.cursor()
     item.id,item.name=id,name
     item.link=read(function() return c.ItemLink('RAW')() end)
     item.stack=tonumber(read(function() return c.Stack() end) or 1) or 1
-    item.lore=read(function() return c.Lore() end)==true
-    item.req=tonumber(c.RequiredLevel()) or 0
+    local lore=read(function() return c.Lore() end)
+    item.lore=lore==true
+    local req=tonumber(c.RequiredLevel())
+    item.req=req or 0
     item.slots,item.classes,item.races={},{},{}
-    local nc,nr=tonumber(c.Classes()) or 0,tonumber(c.Races()) or 0
+    local nc,nr=tonumber(c.Classes()),tonumber(c.Races())
+    item.known=nc~=nil and nr~=nil and req~=nil and lore~=nil
+    nc,nr=nc or 0,nr or 0
     item.allClasses,item.allRaces=nc>=16,nr>=16 or nr==0
     for i=1,math.min(24,tonumber(c.WornSlots()) or 0) do
         local slot=tonumber(c.WornSlot(i).ID())
@@ -51,6 +54,23 @@ function M.cursor()
         end
     end
     return item
+end
+
+function M.cursor()
+    return M.read(mq.TLO.Cursor)
+end
+
+-- Auto distribution never replaces a worn item or risks displacing an
+-- offhand with a two-handed primary. A missing slot report is not empty.
+function M.vacant(c,b,slot)
+    if not c.known or not b or not b.owned or not b.items or not M.compatible(c,b) or c.stack~=1 then return false end
+    if not b.items[slot] or not b.items[slot].empty then return false end
+    if slot==13 and not (b.items[14] and b.items[14].empty) then return false end
+    if c.lore then
+        for _,v in pairs(b.items) do if v.id==c.id then return false end end
+    end
+    for _,v in ipairs(c.slots) do if v==slot then return true end end
+    return false
 end
 
 function M.compatible(c,b)

@@ -101,6 +101,7 @@ local function transfer(state, cfg, job, now, sameWindow)
     if received > 0 then
         item.received = received
         record(state, item, 'Looted')
+        if job.boss then job.boss.received(item) end
         job.pending = nil
         job.readyAt = now + 150
     end
@@ -129,8 +130,16 @@ function M.tick(state, cfg, job, now, sameWindow)
     job.slot = job.slot - 1
     if not item then return false end
     item.source = job.name or tostring(job.id)
+    if job.boss then
+        local take,note=job.boss.inspect(item,T.Corpse.Item(item.slot))
+        if not take then record(state,item,note) return false end
+    end
     local keep, reason = eligible(cfg, item)
     if not keep then
+        if job.boss and (reason=='Bag reserve' or reason=='No bag space') then
+            return true,reason..' - make room before looting.'
+        end
+        if job.boss and reason=='Already own lore' then job.boss.lore[item.id]=true end
         record(state, item, reason)
         return false
     end

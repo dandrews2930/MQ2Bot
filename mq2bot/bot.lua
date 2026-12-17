@@ -15,6 +15,7 @@ local Recovery = require('recovery')
 local Readiness = require('readiness')
 local Emergency = require('emergency')
 local Builder = require('rotation_builder')
+local Farm = require('boss_farm')
 
 local M = {}
 
@@ -108,8 +109,10 @@ function M.pause(state, reason)
         return false
     end
     if state.paused and (mq.TLO.EverQuest.GameState() ~= 'INGAME' or Recovery.dead()) then return false end
+    if state.paused and state.farm and not Farm.resume(state,state.farm.cfg) then return false end
     state.paused = not state.paused
     if state.paused then
+        Farm.pause(state)
         stopModules(state)
         state.pauseReason = reason or 'Paused by user'
     else
@@ -121,6 +124,7 @@ function M.pause(state, reason)
 end
 
 function M.stop(state)
+    Farm.stop(state)
     Recovery.cancel(state)
     Raid.stopRefill(state)
     Groups.cancel(state)
@@ -143,7 +147,9 @@ end
 local function tick(state, cfg)
     local T, now = mq.TLO, mq.gettime()
     local me = T.Me
+    if state.farm and not cfg.farm.enabled then M.stop(state) return end
     if T.EverQuest.GameState() ~= 'INGAME' or (tonumber(me.ID()) or 0) <= 0 or me.Zoning() then
+        if state.farm and state.farm.phase~='arrive' and not state.paused then M.pause(state,'Unexpected zoning during route.') end
         if state.death and state.death.alive then Recovery.cancel(state,'Zone changed') end
         if state.engaged or state.groupJob then stopModules(state) end
         state.zoneKey = nil
@@ -166,7 +172,7 @@ local function tick(state, cfg)
         if state.engaged and not state.paused then
             M.pause(state, 'Death detected. Resume manually when ready.')
             state.stats.deaths = state.stats.deaths + 1
-            Recovery.arm(state,cfg,now)
+            Recovery.arm(state,state.farm and state.farm.cfg or cfg,now)
         elseif not state.engaged then
             Groups.cancel(state)
         end
@@ -174,8 +180,16 @@ local function tick(state, cfg)
         return
     end
     Builder.tick(state,cfg,now)
+    if state.farmList then require('boss_plan').catalog(state) end
     if state.paused then
         Recovery.tick(state,cfg,now)
+        return
+    end
+    if state.farm then
+        Session.tick(state,now)
+        local reason=Farm.tick(state,cfg,now)
+        if reason then M.pause(state,reason)
+        elseif state.farm.complete then M.stop(state) end
         return
     end
     if not state.engaged and not state.groupAction and not state.groupJob and cfg.groups.selected == '' then

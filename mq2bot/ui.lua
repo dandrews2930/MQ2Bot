@@ -14,11 +14,16 @@ local Update = require('update')
 local Moon = require('moon_shell')
 local RadarPanel = require('moon_radar')
 local Desk = require('bot_desk')
+local FarmView=require('boss_view')
 local Monitor = require('monitor_view')
 
 local M = {}
 M.openRadar=Moon.openRadar
 M.openBots=Desk.open
+function M.openFarm(s,cfg)
+    s.uiOpen=true
+    if Moon.supported() then cfg.ui.classic=false Moon.farm() end
+end
 M.monitor=Monitor.open
 
 local VERSION = Update.version
@@ -36,6 +41,7 @@ function M.reset()
     Moon.reset()
     RadarPanel.reset()
     Desk.reset()
+    FarmView.reset()
     Monitor.reset()
 end
 
@@ -510,6 +516,7 @@ local function openDrop(name)
 end
 
 local sections={
+    ['Boss Farm']=FarmView.draw,
     Radar=RadarPanel.draw,
     Combat=drawCombatTab, Rotation=Panels.rotation, Readiness=Panels.readiness, Mobs=Panels.mobs,
     Camp=drawCampTab, Navigation=drawNavTab, Looting=drawLootTab, Inventory=Panels.inventory,
@@ -581,6 +588,10 @@ function M.draw(state, cfg)
             end
             if imgui.BeginTabItem('Inventory') then
                 Panels.inventory(state,cfg)
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Boss Farm') then
+                FarmView.draw(state,cfg)
                 imgui.EndTabItem()
             end
             if imgui.BeginTabItem('Bots') then

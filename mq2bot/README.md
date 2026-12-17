@@ -1,4 +1,4 @@
-# MQ2Bot 1.8.0
+# MQ2Bot 1.9.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -101,6 +101,36 @@ Your manual list stays separate. **Append enabled actions to manual list** copie
 For example, put a debuff first with **Once per target**, then a damage spell with **Mana min** set to 35, then a named-only AA. To make the AA fire first on named mobs, move it to the top and choose **Priority**.
 
 Rotation spells support offensive, beneficial self and group casts. The rotation keeps the NPC targeted. Use **Buffs** for self-targeting single buffs between fights. An area spell can hit nearby unselected mobs. The editor checks gem identity, readiness, resources and offensive spell range and line of sight. **Last check** shows why an action was skipped. Timers and single-use limits start when a command is requested, even if it fizzles or the server rejects it. Emergency actions take precedence. With verbose logging on, the dashboard records each requested action.
+
+## Boss Farm
+
+Open **Boss Farm** in the sidebar or Classic tabs. The mode starts disabled. **Enable boss farming** unlocks **Start route**. The main **Start** button runs the usual controller. Loading a profile, restarting Lua or installing an update never launches a route.
+
+### Set up your route
+
+1. Form your bot raid. Check that the EQEmu bot commands work and that you have MQ2Nav and the hub mesh. Keep free bag space and a clear cursor. For an initial test, use one zone, one boss and leave auto-equip off.
+2. Open **Travel and gear**. The defaults are **nexus**, **Nexus Wayfarer** and **Deletar's Guiding Sigil**. For another server, enter the exact NPC and item names. **Use target** reads an NPC and **Use cursor** reads the gate item. Put it back in your bags before starting.
+3. Under **Route**, enter a short name and click **Add zone**, or use **Add current zone**. Choose a destination in the dropdown. **Earlier** and **Later** reorder it. Uncheck **Visit zone** to skip it without losing its bosses.
+4. Enter the exact clean NPC name and click **Add boss**. In that zone you can also use **Add target** or **Scan NPCs** and pick a live entry. Named NPCs appear first with a star. Type part of a name to narrow the menu. Reorder or uncheck individual bosses. Every enabled destination needs a checked boss.
+5. Click **Check setup** to validate the route and gate item. Enable the mode, click **Save route**, stop normal hunting and click **Start route**. The route is saved with your character profile. Your ordinary combat, camp, follow and loot setup stays separate.
+
+### Travel and combat
+
+If you're already in a selected zone, that zone goes first for this run. From elsewhere, MQ2Bot uses the sigil to reach the hub. In Nexus it targets the exact porter, navigates into speaking range, verifies the target, says the zone short name once and waits for the destination. The porter always uses Nav. Boss approaches and corpse movement use your normal Nav or Warp setting.
+
+In each destination the script checks for players outside your raid. It skips an occupied zone and gates back when safe. A later arrival blocks new pulls. An active attacker or an item transfer can delay departure. If the cursor or a transfer needs attention, the route pauses. The hub itself can be crowded.
+
+Each selected boss is checked in order. Missing bosses are skipped. The route uses your rotation, readiness, emergency settings and EQEmu bot orders. It honors ignored NPCs and blacklisted areas. Normal camp limits, smart pulls, level and named filters, follow, assist, general corpse sweeps and zone-profile switching are suspended. Only selected bosses and eligible attackers are fought. Enable **Refill saved raid** with a saved plan to restore missing bots between fights.
+
+The route returns to the hub after the last boss in each zone. It stops after one circuit unless **Repeat route** is enabled. The repeat delay is measured in seconds at the hub. **Pause**, **Stop** and turning the mode off interrupt the route. Death pauses it. Check your position and cursor before resuming.
+
+### Boss loot and empty slots
+
+The farmer opens the classic loot window only for a confirmed NPC corpse with the engaged boss's original spawn ID. A server that changes the ID on death can cause a skipped corpse. It collects wearable drops, skips items marked **Ignore** and honors bag reserves and lore checks. Name, value and listed-only filters from regular looting do not restrict boss equipment. **Accept no-drop boss equipment** permits matching no-drop loot prompts on this route. Otherwise the usual explicit no-drop Keep rules apply.
+
+**Auto-equip empty raid bot slots** is a separate opt-in under **Travel and gear**. With it off, collected gear remains in your bags. With it on, the script records the new bag position of each piece, scans owned bots using the English `^botlist` and `^inventorylist` responses and ranks eligible empty slots by role. Initial scans of large raids take time. The script checks level, class, race, wear slots and lore. Stacks, uncertain items and unmatched drops stay in your bags. It skips a primary slot when equipping it might displace a secondary item.
+
+Before each `^inventorygive byname`, MQ2Bot rechecks the bag item, cursor, recipient, raid presence and empty slot. It reads the bot's slots again after the give. A verified handoff can free a lore restriction for another copy on the same corpse. Leave bags, target, cursor and other inventory scanners alone during a run. An interrupted give may already have happened. Check your bags and the bot before restarting. A failed verification never triggers a second give automatically.
 
 ## Smart pulling
 
@@ -330,6 +360,7 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot hud` | Toggle the compact HUD |
 | `/mq2bot bots` | Open the bot editor |
 | `/mq2bot gear` | Open raid gear scans, comparisons and handoffs |
+| `/mq2bot farm` | Open the Boss Farm planner. Enable the mode and use Start route to run it. |
 | `/mq2bot bar` | Toggle the compact bot hotbar |
 | `/mq2bot key 1` | Send the first saved hotkey to its stored recipient |
 | `/mq2bot hotkeys` | Create or edit heal presets and custom bot commands |
@@ -360,6 +391,7 @@ See **Profiles and migration** above for settings locations. Importing a v0.2 sh
 | `radar.lua`, `moon_radar.lua` | Camp and character scans, map, mob rule controls and estimated respawn timers |
 | `bot_keys.lua`, `bot_desk.lua`, `bot_data.lua`, `raid_tools.lua` | Manual orders, ability search, compact hotbar, optional EmuBot imports and raid planning |
 | `gear.lua`, `gear_items.lua`, `gear_view.lua` | Raid inventory scans, role-based comparisons and verified handoffs |
+| `boss_plan.lua`, `boss_farm.lua`, `boss_gear.lua`, `boss_view.lua` | Boss route editor, travel, encounters and distribution of verified drops |
 | `monitor_view.lua`, `dps.lua`, `spawn_watch.lua` | Session tools, damage, named alerts and timer learning |
 | `records.lua`, `zone_profiles.lua` | History checkpoints and automatic zone settings |
 | `notifications.lua`, `webhook_store.lua` | Optional Discord delivery and encrypted local storage |

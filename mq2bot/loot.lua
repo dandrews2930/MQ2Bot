@@ -66,6 +66,7 @@ local function finish(state, now, err)
     state.transfer = false
     local job = run.job
     release(job)
+    if job.boss then job.boss.finished,job.boss.error=true,err end
     state.lootCorpse = nil
     run.visited[job.id] = err and now + RETRY_MS or math.huge
     if err then state.addLog('warn', 'Skipping corpse ' .. job.id .. ' - ' .. err) end
@@ -220,6 +221,20 @@ function M.start(state)
     state.lootBusy = false
     state.lootCorpse = nil
     state.modules.loot.status = 'Ready'
+end
+
+-- One exact NPC corpse, no proximity sweep and no looting through combat.
+function M.boss(state,cfg,batch,now)
+    if not batch.started then
+        M.start(state)
+        run.origin=position(T.Me)
+        run.job={id=batch.id,boss=batch,startedAt=now}
+        state.lootCorpse,state.lootBusy=batch.id,true
+        batch.started=now
+    end
+    if batch.finished then return end
+    if now-batch.started>120000 then return finish(state,now,'Boss corpse timed out') end
+    step(state,cfg,now)
 end
 
 function M.tick(state, cfg)

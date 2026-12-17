@@ -1,0 +1,445 @@
+-- One explicit route owns movement, combat, loot and handoffs. It never
+-- enables a normal hunt or restores a running trip from disk.
+local mq=require('mq')
+local T=mq.TLO
+local Plan=require('boss_plan')
+local Drops=require('boss_gear')
+local Config=require('config')
+local Combat=require('combat')
+local Loot=require('loot')
+local Gear=require('gear')
+local Raid=require('raid_tools')
+local Nav=require('nav')
+local Areas=require('areas')
+local Targets=require('targets')
+local Ready=require('readiness')
+local Emergency=require('emergency')
+local Recovery=require('recovery')
+local M={}
+
+local function zone() return (T.Zone.ShortName() or ''):lower() end
+local function cursor() return (tonumber(T.Cursor.ID()) or 0)>0 end
+local function windows()
+    return T.Window('ConfirmationDialogBox').Open() or T.Window('TradeWnd').Open()
+        or T.Window('GiveWnd').Open() or T.Window('LootWnd').Open()
+end
+local function peaceful(s)
+    return s.addCount==0 and not T.Me.Combat() and T.Me.CombatState()~='COMBAT'
+end
+local function quiet()
+    return not T.Me.Moving() and not T.Me.Casting() and not Nav.inUse() and not windows() and not cursor()
+end
+
+local function phase(f,key,note,now)
+    f.phase,f.note,f.since=key,note,now
+end
+local function log(s,f,msg)
+    f.note=msg
+    s.addLog('info','Boss Farm - '..msg)
+    table.insert(f.history,1,msg)
+    if #f.history>24 then table.remove(f.history) end
+end
+local function release(s,f)
+    Nav.stopMovement('porter')
+    if f.combat then Combat.stop(s) f.combat=nil end
+    if f.batch and f.batch.started then Loot.stop(s) end
+    Gear.cancel(s)
+    Ready.stop(s)
+    s.hold,s.maintenance,s.lootBusy,s.transfer=nil,false,false,false
+    f.allowRaid=false
+    if s.raidJob and s.raidJob.auto then s.raidJob=nil end
+end
+function M.pause(s)
+    local f=s.farm
+    if not f then return end
+    f.review=f.review or f.request or f.pickup or s.transfer or cursor() or f.phase=='distribute'
+    release(s,f)
+end
+function M.resume(s,cfg)
+    local f=s.farm
+    if not cfg.farm.enabled or f.review then
+        s.pauseReason='Review bags and cursor. Stop and start a new route.'
+        return false
+    end
+    if f.phase=='loot' and f.batch then
+        if #f.batch.queue>0 then
+            s.pauseReason='Loot interrupted. Check bags and start a new route.'
+            return false
+        end
+        f.batch=nil
+    end
+    f.retry,f.since,f.checkAt=nil,mq.gettime(),nil
+    return true
+end
+function M.stop(s)
+    local f=s.farm
+    if not f then return end
+    release(s,f)
+    s.farmReport={kills=f.kills,loot=f.loot,given=f.given,skips=f.skips,history=f.history}
+    s.farm,s.zoneProfileKey=nil,nil
+    s.farmNote=f.complete and 'Route complete. Back at the hub.' or 'Route stopped. '..(s.pauseReason or f.note)
+end
+
+function M.start(s,cfg)
+    if not cfg.farm.enabled then return false,'Enable boss farming first.' end
+    if s.engaged or s.groupJob or s.groupAction or s.raidJob or s.raidRequest or s.keyJob or s.gear.job or s.gear.request
+            or require('update').busy then return false,'Stop the controller and finish other jobs first.' end
+    if not cfg.profile or cfg.profile~=Config.identity() or Recovery.dead() or not quiet()
+            or T.Me.Combat() or T.Me.CombatState()=='COMBAT' or (tonumber(T.SpawnCount('npc xtarhater')()) or 1)~=0 then
+        return false,'Start in game while alive, stationary, out of combat and with a clear cursor.'
+    end
+    local plan,reason=Plan.build(cfg)
+    if not plan then return false,reason end
+    if not Plan.hasGate(plan.gate) then return false,'Gate item missing - '..plan.gate end
+    -- Start where we are when it is already a destination. Rotate only
+    -- this run's snapshot so earlier destinations still get a turn.
+    for i,z in ipairs(plan.zones) do
+        if z.zone==zone() then
+            for _=2,i do table.insert(plan.zones,table.remove(plan.zones,1)) end
+            break
+        end
+    end
+    local now=mq.gettime()
+    local f={plan=plan,cfg=Plan.settings(cfg,plan),profile=cfg.profile,i=1,n=1,kills=0,loot=0,given=0,skips=0,
+        history={},lap=1}
+    s.farm,s.farmReport,s.farmNote=f,nil,nil
+    s.paused,s.engaged,s.refillStopped,s.startedAt=false,true,false,now
+    s.pauseReason,s.death,s.deathEvent,s.lastFailure=nil,nil,false,nil
+    phase(f,'arrive','Checking starting zone',now)
+    log(s,f,'Starting '..#plan.zones..' zone route')
+    return true
+end
+
+-- Count actual PC spawns instead of group names, cached layouts or raid size.
+-- The raid filter is a subset of exactly the same search excluding myself.
+function M.outsiders()
+    local me=tonumber(T.Me.ID())
+    if not me or me<=0 then return end
+    local q='pc notid '..me
+    local all=tonumber(T.SpawnCount(q)())
+    local raid=tonumber(T.SpawnCount(q..' raid')())
+    if not all or not raid or raid>all or raid<0 then return end
+    return all-raid
+end
+
+local function exact(name)
+    local unit=T.Spawn('npc = '..name)
+    local id=tonumber(unit.ID()) or 0
+    if id>0 and unit.Type()=='NPC' and unit.Dead()==false and unit.Targetable()~=false
+            and (unit.CleanName() or ''):lower()==name:lower() then return unit,id end
+end
+local function arrive(s,f,now,here)
+    if f.expected and here~=f.expected then
+        if now-f.since>45000 or here~=f.from then return 'Unexpected zone. Expected '..f.expected..', got '..here end
+        return
+    end
+    if not f.settle then f.settle=now+2500 return end
+    if now<f.settle or not quiet() or not peaceful(s) then
+        if now-f.since>60000 then return 'Travel did not settle.' end
+        return
+    end
+    f.expected,f.from,f.settle,f.checkAt,f.scanned,f.busy=nil,nil,nil,nil,nil,nil
+    f.zone=s.zoneKey
+    if here==f.plan.hub then
+        if f.i>#f.plan.zones then
+            if not f.plan.repeatRoute then
+                log(s,f,'Route complete')
+                f.complete=true
+                return
+            end
+            f.i,f.n,f.lap=1,1,f.lap+1
+            phase(f,'wait','Waiting at hub for next circuit',now)
+        else
+            phase(f,'porter','Finding '..f.plan.porter,now)
+        end
+    elseif f.plan.zones[f.i] and here==f.plan.zones[f.i].zone then
+        log(s,f,'Arrived in '..here)
+        phase(f,'find','Checking players and bosses',now)
+    else
+        phase(f,'gate','Returning to hub before starting route',now)
+    end
+end
+
+local function travel(f,now,where)
+    f.expected,f.from,f.settle=where,zone(),nil
+    phase(f,'arrive','Waiting to zone into '..where,now)
+end
+
+local function porter(s,f,now)
+    if now-f.since>75000 then return 'Could not reach the porter. Check NPC name and mesh.' end
+    if not peaceful(s) or windows() or cursor() then return 'Interrupted at the porter.' end
+    if s.raidJob or T.Me.Casting() then return end
+    local u,id=exact(f.plan.porter)
+    if not u then Nav.stopMovement('porter') f.note='Waiting for '..f.plan.porter return end
+    if f.porter and f.porter~=id then Nav.stopMovement('porter') f.retry=nil end
+    f.porter=id
+    local block=Areas.destination(f.cfg,u)
+    if block then return block end
+    if tonumber(T.Target.ID())~=id then
+        if T.Me.Combat() then return 'Target changed during combat.' end
+        if not f.retry then
+            mq.cmdf('/target id %d',id)
+            f.retry=now+3000
+        elseif now>=f.retry then return 'Could not verify the porter target.' end
+        return
+    end
+    if T.Target.Type()~='NPC' or (T.Target.CleanName() or ''):lower()~=f.plan.porter:lower() then return 'Porter changed.' end
+    local distance=tonumber(u.Distance3D()) or math.huge
+    if distance>15 or u.LineOfSight()==false then
+        if not Nav.isActive('porter') and now>=(f.moveAt or 0) then
+            local ok,reason=Nav.moveToSpawn(id,7,'porter',false)
+            if not ok then return reason end
+            f.moveAt=now+2500
+        end
+        f.note='Approaching '..f.plan.porter
+        return
+    end
+    Nav.stopMovement('porter')
+    if not quiet() then return end
+    if not Plan.hasGate(f.plan.gate) then return 'Gate item missing before departure.' end
+    local dest=f.plan.zones[f.i].zone
+    f.porter,f.retry,f.moveAt=nil,nil,nil
+    log(s,f,'Requesting '..dest)
+    travel(f,now,dest)
+    mq.cmdf('/say %s',dest)
+end
+
+local function gate(s,f,now)
+    if now-f.since>180000 then return 'Gate unavailable. Check item cooldown, aggro and cursor.' end
+    if not peaceful(s) or not quiet() or s.raidJob or s.gear.job or s.gear.request then return end
+    local name=f.plan.gate
+    if not Plan.hasGate(name) then return 'Gate item missing - '..name end
+    if not T.Me.ItemReady('='..name)() then f.note='Waiting for '..name return end
+    travel(f,now,f.plan.hub)
+    mq.cmdf('/useitem "%s"',name)
+end
+
+local function leave(s,f,now)
+    f.allowRaid=false
+    f.i,f.n,f.id,f.batch,f.boss,f.scanned=f.i+1,1,nil,nil,nil,nil
+    phase(f,'gate','Returning to '..f.plan.hub,now)
+end
+local function nextBoss(s,f,now)
+    f.revisits=nil
+    f.n,f.id,f.batch,f.boss,f.fought,f.corpseAt=f.n+1,nil,nil,nil,nil,nil
+    phase(f,'find','Checking next boss',now)
+end
+
+local function stopFight(s,f)
+    if f.combat then Combat.stop(s) f.combat=nil end
+    f.targetAt=nil
+end
+local function engage(s,f,id,now)
+    if not f.combat then Combat.start(s,f.cfg) f.combat=true end
+    if tonumber(T.Target.ID())~=id then
+        if f.targetAt then
+            if now-f.targetAt>3000 then return 'Target changed. Check the encounter.' end
+            return
+        end
+        f.targetAt=now
+        mq.cmdf('/target id %d',id)
+        return
+    end
+    f.targetAt=nil
+    if T.Target.Type()~='NPC' or T.Target.Dead()~=false then return 'Lost the intended NPC.' end
+    local allowed,reason=Targets.allowed(s,f.cfg,T.Target)
+    if not allowed then return reason end
+    Combat.tick(s,f.cfg)
+    f.note=s.modules.combat.status
+    if id==f.id and s.stats.engaged[id] then f.fought=true end
+end
+
+local function find(s,f,now)
+    local entry=f.plan.zones[f.i]
+    local boss=entry.bosses[f.n]
+    if not boss then return leave(s,f,now) end
+    if not peaceful(s) or not quiet() or s.raidJob or Raid.holding(s,f.cfg,now) then return end
+    local reserve=f.cfg.loot.pauseLow and f.cfg.loot.reserve or 0
+    if not s.freeSlots or s.freeSlots<=reserve then return 'Free bag space before pulling another boss.' end
+    s.quiet=true
+    if Ready.wait(s,f.cfg,now) then f.note=s.hold return end
+    if f.cfg.rotation.enabled and f.cfg.rotation.auto and not s.autoPlan then
+        f.note=s.buildStatus or 'Building rotation'
+        if now-f.since>45000 then return 'Check the automatic rotation.' end
+        return
+    end
+    local u,id=exact(boss.name)
+    if not u then
+        if now-f.since<1200 then return end
+        log(s,f,boss.name..' not up in '..entry.zone)
+        return nextBoss(s,f,now)
+    end
+    local ok,why=Targets.allowed(s,f.cfg,u)
+    if not ok then
+        log(s,f,'Skipping '..boss.name..' - '..why)
+        return nextBoss(s,f,now)
+    end
+    if (tonumber(T.Raid.Members()) or 0)<2 then
+        f.note='Waiting for raid'
+        if now-f.since>30000 then return 'Join a raid before fighting.' end
+        return
+    end
+    f.id,f.boss=id,boss.name
+    log(s,f,'Engaging '..f.boss)
+    phase(f,'fight','Targeting '..f.boss,now)
+end
+
+local function fight(s,f,now)
+    local u=T.Spawn(f.id)
+    local kind=u.Type()
+    if kind=='Corpse' or kind=='NPC' and u.Dead() then
+        stopFight(s,f)
+        if not f.fought then
+            log(s,f,'Did not engage '..f.boss..'. Skipping corpse.')
+            return nextBoss(s,f,now)
+        end
+        f.kills=f.kills+1
+        if T.Target.ID()==f.id then mq.cmd('/target clear') end
+        log(s,f,'Defeated '..f.boss)
+        phase(f,'corpse','Waiting for combat to end',now)
+        return
+    end
+    if kind~='NPC' or (u.CleanName() or ''):lower()~=f.boss:lower() then
+        stopFight(s,f)
+        f.corpseAt=f.corpseAt or now
+        if now-f.corpseAt>5000 then
+            log(s,f,'Lost '..f.boss..'. No confirmed corpse.')
+            return nextBoss(s,f,now)
+        end
+        return
+    end
+    f.corpseAt=nil
+    if now-f.since>1800000 then return 'Boss encounter exceeded 30 minutes.' end
+    if s.blocked[f.id] and s.blocked[f.id].untilMs>now then
+        stopFight(s,f)
+        if not peaceful(s) then return 'Boss unreachable during combat.' end
+        log(s,f,'Could not reach '..f.boss)
+        return nextBoss(s,f,now)
+    end
+    return engage(s,f,f.id,now)
+end
+
+local function corpse(s,f,now)
+    if not peaceful(s) or not quiet() or s.raidJob or Raid.holding(s,f.cfg,now) then
+        if now-f.since>120000 then return 'Check combat, raid recovery or bags before looting.' end
+        return
+    end
+    if now-f.since<1200 then return end
+    local dead=T.Spawn('npccorpse id '..f.id)
+    if tonumber(dead.ID())~=f.id or dead.Type()~='Corpse' then
+        if now-f.since<6000 then return end
+        log(s,f,'No NPC corpse for '..f.boss..' with the original spawn ID.')
+        return nextBoss(s,f,now)
+    end
+    if Areas.destination(f.cfg,dead) then return 'Boss corpse or route is blacklisted.' end
+    phase(f,'loot','Collecting '..f.boss..' equipment',now)
+end
+
+local function distribute(s,f,now)
+    if now-f.since>600000 then return 'Gear distribution timed out. Check the raid.' end
+    if not f.request and not f.pickup and (not quiet() or not peaceful(s) or s.raidJob) then return end
+    if not f.request and not f.pickup and #f.batch.queue==0 then
+        -- A second copy of a lore drop may be collectible only after its
+        -- first copy was verified on a bot. Never revisit on a failed give.
+        if f.batch.revisit and (f.revisits or 0)<20 then
+            f.revisits,f.batch=(f.revisits or 0)+1,nil
+            phase(f,'corpse','Rechecking duplicate lore equipment',now)
+            return
+        end
+        log(s,f,'Finished '..f.boss..'. '..f.given..' verified handoffs this run.')
+        return nextBoss(s,f,now)
+    end
+    local ready,reason=Drops.scan(s,f,now)
+    if not ready then return reason end
+    local done,why=Drops.distribute(s,f,now)
+    if why then return why end
+    if done then return nextBoss(s,f,now) end
+end
+
+local function occupied(s,f,now)
+    if not f.busy then
+        f.busy=true
+        f.skips=f.skips+1
+        log(s,f,'Player outside raid in '..zone()..'. Skipping zone.')
+    end
+    -- Do not begin another pull, loot click or handoff after an arrival.
+    -- Settle a command already issued before travelling.
+    if f.request and f.request.mode=='give' and s.gear.job and s.gear.job.sent then
+        if now-f.request.at>20000 then return 'Check the last equipment handoff.' end
+        return
+    end
+    if f.request and f.request.done and not f.request.ok then return f.request.message end
+    if f.pickup or cursor() and not s.transfer then return 'Player arrived during pickup. Check cursor before continuing.' end
+    if s.transfer and f.batch and not f.batch.finished then
+        Loot.boss(s,f.cfg,f.batch,now)
+        return
+    end
+    if f.phase=='fight' and f.fought and s.addCount>0 and
+            (tonumber(T.SpawnCount('npc xtarhater id '..f.id)()) or 0)>0 then
+        return fight(s,f,now)
+    end
+    release(s,f)
+    f.request,f.combat,f.fought=nil,nil,nil
+    leave(s,f,now)
+end
+
+function M.tick(s,cfg,now)
+    local f=s.farm
+    if not cfg.farm.enabled then f.complete=true return end
+    if f.profile~=Config.identity() then return 'Character changed.' end
+    if s.groupAction or s.groupJob or s.raidRequest or s.keyJob then return 'Finish other bot commands first.' end
+    local here=zone()
+    if f.phase=='arrive' then return arrive(s,f,now,here) end
+    if s.zoneKey~=f.zone then return 'Unexpected zone or instance change.' end
+    if f.phase=='gate' then return gate(s,f,now) end
+    if f.phase=='porter' then return porter(s,f,now) end
+    if f.phase=='wait' then
+        local left=math.ceil(f.plan.delay-(now-f.since)/1000)
+        if left>0 then f.note='Next circuit in '..left..' seconds' return end
+        phase(f,'porter','Finding porter',now)
+        return
+    end
+    if here~=f.plan.zones[f.i].zone then return 'Destination changed.' end
+    if f.busy or not f.fought or now>=(f.checkAt or 0) or f.phase~='fight' then
+        local outside=M.outsiders()
+        if not outside then return 'Cannot verify who is in zone.' end
+        f.checkAt=now+300
+        if outside>0 or f.busy then return occupied(s,f,now) end
+    end
+    f.allowRaid=f.phase=='fight' or f.phase=='corpse' or f.phase=='find'
+    if f.phase=='find' or f.phase=='fight' or f.phase=='corpse' then
+        s.maintenance=false
+        Ready.tick(s,f.cfg,now,peaceful(s))
+        local pause=Emergency.tick(s,f.cfg,now,peaceful(s))
+        if pause then return pause end
+        if s.maintenance or s.raidJob then return end
+        if f.phase~='fight' and s.addCount>0 then
+            local id=Targets.find(s,f.cfg,true)
+            if not id then return 'Excluded attacker. Clear aggro before continuing.' end
+            return engage(s,f,id,now)
+        elseif f.phase~='fight' and f.combat then
+            stopFight(s,f)
+            if T.Target.Type()=='Corpse' then mq.cmd('/target clear') end
+            return
+        end
+    end
+    if f.phase=='find' then return find(s,f,now) end
+    if f.phase=='fight' then return fight(s,f,now) end
+    if f.phase=='corpse' then return corpse(s,f,now) end
+    if not peaceful(s) then return 'Combat interrupted loot or gear. Check cursor before continuing.' end
+    if f.phase=='loot' then
+        f.batch=f.batch or Drops.batch(s,f)
+        Loot.boss(s,f.cfg,f.batch,now)
+        f.note=s.modules.loot.status
+        if f.batch.finished then
+            Loot.stop(s)
+            if f.batch.error then return f.batch.error end
+            phase(f,'distribute','Checking empty slots',now)
+        end
+        return
+    end
+    if f.phase=='distribute' then return distribute(s,f,now) end
+    return 'Unknown route step.'
+end
+
+return M

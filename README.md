@@ -1,8 +1,10 @@
-# MQ2Bot 1.8.0
+# MQ2Bot 1.9.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
 
-**New in 1.8.0** · All four features are opt-in. [See the hunting guide](mq2bot/README.md#smart-pulling).
+**New in 1.9.0** · [Boss Farm](mq2bot/README.md#boss-farm) has its own tab. Plan an ordered route, choose bosses in each zone, skip zones with players outside the raid and return through Nexus. Optional auto-equip checks your own live raid bots for compatible empty slots and verifies each give. Unmatched equipment stays in your bags. Use `/mq2bot farm` to configure it. The mode starts disabled and requires **Start route**.
+
+**Hunting tools** · [See the hunting guide](mq2bot/README.md#smart-pulling).
 
 - **Combat → Smart pulling** favors isolated NPCs. Bring a single attacker back to camp before sending bots in.
 - **Camp or Radar → Blacklisted areas** marks places to skip by zone. The check covers destinations and direct crossings. MQ2Nav can still curve through a marked area.

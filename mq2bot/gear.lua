@@ -39,11 +39,15 @@ local function save(g)
 end
 local function finish(s,msg,warning)
     local g=s.gear
+    local request=g.job and g.job.routeRequest or g.request
     if g.job and g.job.sent and warning then
         msg=msg..' Give already sent. Check the bot and cursor before trying again.'
     end
     g.request,g.job=nil,nil
     if not save(g) then msg=msg..' Equipment could not be saved.' warning=true end
+    if request and request.route then
+        request.done,request.ok,request.message=true,not warning,msg
+    end
     g.note=msg
     s.addLog(warning and 'warn' or 'info',msg)
 end
@@ -105,7 +109,10 @@ local function guard(s,cfg,j)
     local me=T.Me
     if not s.zoneKey or cfg.profile~=Config.identity() or Recovery.dead() or me.Zoning()
             or (j and (j.zone~=s.zoneKey or j.profile~=cfg.profile)) then return 'Character or zone changed.' end
-    if s.engaged and not s.paused then return 'Pause hunting or stop MQ2Bot before managing gear.' end
+    if j and j.routeRequest then
+        if not s.farm or not s.engaged or s.paused or s.farm~=j.routeRequest.route
+                or s.farm.request~=j.routeRequest then return 'Boss route interrupted.' end
+    elseif s.engaged and not s.paused then return 'Pause hunting or stop MQ2Bot before managing gear.' end
     if Update.busy or s.raidJob or s.raidRequest or s.groupJob or s.groupAction or s.keyJob
             or s.lootBusy or s.transfer or s.autoMem or s.buffWork or s.death then return 'Finish other bot work first.' end
     if me.Moving() or me.Casting() or me.Combat() or me.CombatState()=='COMBAT'
@@ -191,9 +198,11 @@ local function start(s,cfg,req,now)
     local j={zone=s.zoneKey,profile=cfg.profile,phase='owners',owners={},next=now,started=now,
         names={},done=0,skipped=0,index=1,links={},byLink={},read=0,details=req.details,
         onlyStats=req.mode=='stats',name=req.name,give=req.mode=='give' and req or nil}
+    if req.route then j.routeRequest=req end
+    g.job=j
     local reason=guard(s,cfg,j)
     if reason then return finish(s,reason,true) end
-    g.profile,g.job=cfg.profile,j
+    g.profile=cfg.profile
     if j.onlyStats then
         for key,b in pairs(g.bots) do
             if s.liveBots.raid[key] then
@@ -267,6 +276,9 @@ local function remember(s,j)
     end
     b.items,b.scanned=j.items,os.time()
     s.gear.bots[j.key],s.botCache[j.key],s.gear.dirty=b,b,true
+    if j.routeRequest and not j.give then
+        j.routeRequest.scanned[j.key]=j.spawn
+    end
     s.comparison=nil
 end
 
@@ -281,6 +293,10 @@ local function send(s,j,now)
     local worn=false
     for _,v in ipairs(c.slots) do if v==slot then worn=true end end
     local old=b.items[slot]
+    if j.routeRequest then
+        if not Items.vacant(c,b,slot) then return finish(s,'Empty slot is no longer available.',true) end
+        j.before=b.items
+    end
     if not worn or not old or old.locked or not Items.sameSlot(req.old,old) then
         return finish(s,'Equipment changed. Review the fresh comparison before giving.',true)
     end
@@ -314,6 +330,18 @@ local function received(s,j,now)
     if j.give then
         if not j.sent then return send(s,j,now) end
         local item=j.give.item
+        if j.routeRequest then
+            local slot=j.give.slot
+            for n,old in pairs(j.before) do
+                if n~=slot and not Items.sameSlot(old,b.items[n]) and not (old.locked and b.items[n].locked)
+                        and not (n==14 and slot==13 and old.empty and b.items[n].locked) then
+                    return finish(s,'Another equipment slot changed.',true)
+                end
+            end
+            if (tonumber(T.Cursor.ID()) or 0)>0 or b.items[slot].id~=item.id or b.items[slot].name~=item.name then
+                return finish(s,'Could not verify the intended empty slot and cursor.',true)
+            end
+        end
         for slot,v in pairs(b.items) do
             if not j.already[slot] and v.id==item.id and v.name==item.name then
                 local message=('Verified %s on %s  /  %s.'):format(item.name,b.name,Items.slots[slot])

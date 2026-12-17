@@ -8,13 +8,14 @@ local page='Overview'
 local pages={
     {'Overview'}, {'Combat','Battle'}, {'Rotation'}, {'Readiness'}, {'Mobs'},
     {'Camp','World'}, {'Radar'}, {'Navigation'}, {'Looting'}, {'Inventory'},
-    {'Bots','Party'}, {'Buffs'}, {'Session','System'}, {'Settings'},
+    {'Bots','Party'}, {'Boss Farm'}, {'Buffs'}, {'Session','System'}, {'Settings'},
 }
 function M.reset()
     page='Overview'
     View.reset()
 end
 function M.bots() page='Bots' end
+function M.farm() page='Boss Farm' end
 function M.session() page='Session' end
 function M.openRadar(state,cfg)
     if not M.supported() then
@@ -148,7 +149,8 @@ local function panelTitle(state,cfg)
         if button('Camp','Camp',x+w-93,y+1,93,false,'Open camp settings') then page='Camp' end
         if button('Mobs','Mobs',x+w-191,y+1,90,false,'Open mob filters') then page='Mobs' end
     end
-    local note=({Combat=state.modules.combat.status,Navigation=state.modules.nav.status,Looting=state.modules.loot.status,
+    local note=({['Boss Farm']=state.farm and state.farm.note or (cfg.farm.enabled and 'Ready' or 'Disabled'),
+        Combat=state.modules.combat.status,Navigation=state.modules.nav.status,Looting=state.modules.loot.status,
         Rotation=state.rotationStatus,Bots=state.groupStatus,Buffs=state.modules.buffs.status})[page]
     if note then D.text(x+w*.41,y+17,note,D.muted,13,w*.59,'right') end
     D.lineTo(x,y+38,x+w,y+38,D.line)

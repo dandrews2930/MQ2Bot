@@ -259,7 +259,14 @@ local function tick(s,cfg,now)
         s.raidJob,s.raidRequest,s.raidZone,s.afterRaid=nil,nil,s.zoneKey,nil
         s.nextRaid,s.nextRefill=0,now+3000
     end
-    local auto=observe(s,cfg,now)
+    local auto
+    if s.farm then
+        s.raidRequest=nil
+        if s.farm.allowRaid and not s.paused then auto=observe(s,s.farm.cfg,now) end
+        if s.gear.request and s.gear.request~=s.farm.request and s.gear.request.mode~='cancel' then
+            s.gear.request=nil
+        end
+    else auto=observe(s,cfg,now) end
     local visible=s.raidSeen and now-s.raidSeen<400
     local gear=s.gear.job or s.gear.request
     if not (visible or gear or s.refreshBots or s.raidJob or s.raidRequest or auto) then return end

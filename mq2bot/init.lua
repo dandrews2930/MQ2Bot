@@ -9,6 +9,7 @@ local mq = require('mq')
 local Config = require('config')
 local State = require('state')
 local Bot = require('bot')
+local Farm = require('boss_farm')
 local Combat = require('combat')
 local UI = require('ui')
 local Camp = require('camp')
@@ -68,10 +69,22 @@ local function handleCommand(...)
         sub = string.lower(tostring(args[1]))
     end
 
+    if State.farm and (sub=='reload' or sub=='update' or sub=='start') then
+        State.addLog('warn','Stop Boss Farm first.')
+        return
+    end
     if sub=='start' or sub=='pause' or sub=='stop' or sub=='reload' or sub=='update' then
         Gear.cancel(State)
     end
-    if sub == 'start' then
+    if sub=='farm' then
+        UI.openFarm(State,cfg)
+    elseif sub=='farmstart' then
+        local ok,reason=Farm.start(State,cfg)
+        if not ok then
+            State.farmNote=reason
+            State.addLog('warn',reason)
+        end
+    elseif sub == 'start' then
         if not cfg.profile or cfg.profile~=Config.identity() then State.addLog('warn','Waiting for character profile') return end
         if Bot.start(State, cfg) then Records.begin(State) end
     elseif sub == 'pause' then
@@ -166,7 +179,7 @@ local function handleCommand(...)
     elseif sub == '' then
         State.uiOpen = not State.uiOpen
     else
-        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|follow|rescan|hud|bar|bots|gear|key|hotkeys|radar|dps|alerts|discord|history|zones|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
+        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|follow|farm|rescan|hud|bar|bots|gear|key|hotkeys|radar|dps|alerts|discord|history|zones|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
     end
 end
 
@@ -226,7 +239,7 @@ while not State.terminate do
         State.addLog('info','Profile loaded. Press Start when ready.')
     end
     if key then
-        Zones.tick(State,cfg,Bot)
+        if not State.farm then Zones.tick(State,cfg,Bot) end
         monitorAction()
     else State.monitorRequest=nil end
     if State.uiCommand then

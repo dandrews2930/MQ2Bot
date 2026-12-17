@@ -6,6 +6,7 @@ local M = {}
 local MAX_LOG = 100
 
 function M.init(cfg)
+    M.farm,M.farmReport,M.farmNote,M.farmList=nil,nil,nil,nil
     require('dps').reset(M)
     require('records').reset(M)
     M.zoneProfileKey,M.zoneName,M.zoneId,M.zoneProfileNote=nil,nil,nil,nil
