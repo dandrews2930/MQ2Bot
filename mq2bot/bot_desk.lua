@@ -23,6 +23,7 @@ function M.open(state,cfg,page)
 end
 local function save(s) s.uiCommand='save' end
 local function label(who)
+    if not who then return 'Custom' end
     if who.mode=='one' then return who.name or 'Choose bot' end
     if who.mode=='class' then return Keys.classes[who.class] or 'Choose class' end
     return 'All spawned bots'
@@ -82,12 +83,20 @@ local function orders(s,cfg,width,compact)
         local _,scope=Keys.recipient(pin.who)
         local bx=x+((i-first)%columns)*cell
         local by=y+53+math.floor((i-first)/columns)*46
-        local tip=pin.name..'  /  '..(scope or '?')..'  /  ID '..pin.id..'  /  /mq2bot key '..i
+        local tip
+        if pin.kind then
+            local lines,msg,target=Keys.preview(pin)
+            scope=target
+            tip=lines and ('^'..table.concat(lines,'\n^')) or msg
+        else tip=pin.name..'  /  '..(scope or '?')..'  /  ID '..pin.id end
+        tip=tip..'\n/mq2bot key '..i
         local click,hot=D.hit('fire_'..i,bx,by,cell-gap,40,tip)
         if click then Keys.request(s,cfg,i) end
         D.box(bx,by,cell-gap,40,hot and D.sel or D.panel,5)
         D.border(bx,by,cell-gap,40,hot and D.gold or D.line,5)
-        D.jewel(pin.disc and 'Disc' or 'Spell',bx+6,by+7,26,pin.disc and D.amber or 0xc8aaff)
+        if pin.kind=='heals' then D.jewel('shield',bx+6,by+7,26,D.green)
+        elseif pin.kind=='custom' then D.jewel('Bots',bx+6,by+7,26,D.blue)
+        else D.jewel(pin.disc and 'Disc' or 'Spell',bx+6,by+7,26,pin.disc and D.amber or 0xc8aaff) end
         D.text(bx+38,by+12,pin.label,D.ink,13,cell-48)
         D.text(bx+38,by+28,scope or 'Invalid',D.gold,12,cell-48)
         height=by-y+40
@@ -119,7 +128,7 @@ function M.bar(s,cfg)
         orders(s,cfg,406,true)
         local x,y=D.canvas()
         D.text(x,y+8,notify(s) or (#cfg.botKeys.pins==0 and '+ Key adds a spell or disc. Right-click Guard or Hold to clear.'
-            or 'Top row uses the selector. Spell buttons keep their recipients.'),D.muted,12,406)
+            or 'Top row uses the selector. Edit opens your saved buttons.'),D.muted,12,406)
         D.finish(x,y,406,16)
     end
     I.End()
@@ -133,6 +142,91 @@ local function one(who,id)
         who.name=I.InputTextWithHint('##one_'..id,'Bot name',who.name or '')
     end
 end
+local function editKey(p)
+    local who=p and p.who or {mode='all'}
+    local h={kind=p and p.kind or 'heals',label=p and not p.autoLabel and p.label or '',
+        command=p and p.command or '',who={mode=who.mode,name=who.name,class=who.class},
+        original=p,levels={},values={}}
+    for _,v in ipairs(Keys.heals) do
+        local level=p and p.levels and p.levels[v.key]
+        h.values[v.key]=level or 80
+        if not p or level then h.levels[v.key]=h.values[v.key] end
+    end
+    ui.hot,ui.page=h,'Hotkeys'
+end
+local function hotkeys(s,cfg)
+    if not ui.hot then editKey() end
+    local h=ui.hot
+    local pins=cfg.botKeys.pins
+    local slot
+    for i,p in ipairs(pins) do if p==h.original then slot=i end end
+    if h.original and not slot then editKey() h=ui.hot end
+    I.SeparatorText(slot and ('Editing button '..slot) or 'New bot hotkey')
+    if I.RadioButton('Heal thresholds',h.kind=='heals') then h.kind,h.note='heals',nil end
+    I.SameLine()
+    if I.RadioButton('Custom command',h.kind=='custom') then h.kind,h.note='custom',nil end
+    I.SameLine()
+    if I.SmallButton('New hotkey') then editKey() return end
+    if h.kind=='heals' then
+        I.Text('Send to') I.SameLine()
+        recipients(s,h.who,'heals',185)
+        one(h.who,'heals')
+        I.Text('Set selected heals to')
+        for _,pct in ipairs({80,60}) do
+            I.SameLine()
+            if I.SmallButton(pct..'%') then
+                for key in pairs(h.levels) do h.levels[key],h.values[key]=pct,pct end
+            end
+        end
+        for _,v in ipairs(Keys.heals) do
+            local k=v.key
+            local on=I.Checkbox(v.label,h.levels[k]~=nil)
+            if on then
+                I.SameLine(155) I.SetNextItemWidth(208)
+                local value=I.SliderInt('##heal_'..k,h.values[k],0,100,'%d%%')
+                h.values[k]=math.max(0,math.min(100,value))
+            end
+            h.levels[k]=on and h.values[k] or nil
+        end
+        I.TextWrapped('Set the maximum target HP for each heal. Unchecked types stay unchanged. Clear your self-target before sending.')
+    else
+        I.TextWrapped('Enter one EQEmu bot command starting with ^. Include the recipient in the command if needed. MQ2Bot adds /say for you.')
+        I.SetNextItemWidth(-1)
+        h.command=I.InputTextWithHint('##bot_command','^spellmaxthresholds fastheals 80 spawned',h.command)
+    end
+    local lines,title=Keys.preview(h)
+    I.SeparatorText('Command preview')
+    if lines then
+        for _,line in ipairs(lines) do I.Text('%s','^'..line) end
+    else I.TextWrapped('%s',title) end
+    I.Text('Button label') I.SameLine() I.SetNextItemWidth(178)
+    h.label=I.InputTextWithHint('##preset_label',lines and title or 'Optional',h.label)
+    local function commit(at)
+        local index,msg=Keys.saveButton(cfg.botKeys,h,at)
+        h.note=index and msg or (lines and msg or nil)
+        if index then
+            h.original=pins[index]
+            ui.pageKeys=math.ceil(index/6)
+            save(s)
+        end
+    end
+    if slot then
+        I.SameLine()
+        if I.Button('Save changes') then commit(slot) end
+    end
+    I.SameLine()
+    if I.Button(slot and 'Save as new' or 'Add to bar') then commit() end
+    if h.note then I.TextWrapped('%s',h.note) end
+    I.TextDisabled('Saving does not send an order. Click the button on the bar to use it.')
+    I.SeparatorText('Edit saved commands')
+    for i,p in ipairs(pins) do
+        if p.kind then
+            if I.SmallButton('Edit##preset_'..i) then editKey(p) end
+            I.SameLine()
+            I.TextWrapped('%d   %s   /   %s',i,p.label,p.command or label(p.who))
+        end
+    end
+end
 local function commandPage(s,cfg)
     local keys=cfg.botKeys
     I.Text('Send orders to')
@@ -141,13 +235,15 @@ local function commandPage(s,cfg)
     one(ui.who,'orders')
     I.SameLine()
     if I.Button('+ Spell or disc') then ui.page='Spells' end
+    I.SameLine()
+    if I.Button('+ Hotkey') then editKey() end
     orders(s,cfg,nil,false)
     if I.SmallButton('Clear guard') then Keys.request(s,cfg,'follow',ui.who) end
     I.SameLine()
     if I.SmallButton('Clear hold') then Keys.request(s,cfg,'release',ui.who) end
     I.SameLine()
     I.TextDisabled('%s',notify(s) or 'Attack uses your current NPC target.')
-    I.TextWrapped('Manual buttons work even when automatic bot orders are off. The top row uses the recipient above. Each spell button remembers its own recipient.')
+    I.TextWrapped('Manual buttons work even when automatic bot orders are off. The top row uses the recipient above. Saved buttons use their own settings.')
     I.SeparatorText('Saved hotkeys')
     if #keys.pins==0 then
         I.TextWrapped('Open Spells and search for Cleaving Rage. Pick Berserker and add it to the bar. You can close the main window while the compact bar stays open.')
@@ -160,8 +256,12 @@ local function commandPage(s,cfg)
             if I.SmallButton('Down') and i<#keys.pins then keys.pins[i],keys.pins[i+1]=keys.pins[i+1],p changed=true end
             I.SameLine()
             if I.SmallButton('Remove') then table.remove(keys.pins,i) changed=true end
+            if p.kind then
+                I.SameLine()
+                if I.SmallButton('Edit##order') then editKey(p) end
+            end
             I.SameLine()
-            I.TextWrapped('%d   %s   /   %s   /   %s',i,p.label,label(p.who),p.name)
+            I.TextWrapped('%d   %s   /   %s   /   %s',i,p.label,label(p.who),p.command or p.name)
             I.PopID()
             if changed then save(s) break end
         end
@@ -436,7 +536,12 @@ local function raidPage(s,cfg)
             if raid.selected=='' then raid.maintain=false s.raidNote='Save a layout before enabling refill.'
             else save(s) end
         end
-        I.TextWrapped('Fill spawns and invites known bots into an unlocked raid. Lock the raid in EQ to apply groups. Automatic refill uses the saved plan between fights with Use EQEmu bots on.')
+        I.SetNextItemWidth(182)
+        raid.fillDelay=I.SliderInt('Fill delay',Raid.delay(raid),100,1000,'%d ms')
+        raid.fillDelay=Raid.delay(raid)
+        I.SameLine()
+        if I.SmallButton('Save speed') then save(s) end
+        I.TextWrapped('Lower delays fill faster. Raise the delay if your server misses orders. Fill needs an unlocked raid. Lock it to apply groups. Refill uses the saved plan between fights with Use EQEmu bots on.')
         I.SetNextItemWidth(175)
         ui.add=I.InputTextWithHint('##known_name','Exact bot name',ui.add)
         I.SameLine()
@@ -451,7 +556,7 @@ local function raidPage(s,cfg)
 end
 function M.draw(s,cfg)
     s.raidSeen=mq.gettime()
-    for i,page in ipairs({'Orders','Spells','Raid','Upgrades','Groups'}) do
+    for i,page in ipairs({'Orders','Spells','Hotkeys','Raid','Upgrades','Groups'}) do
         if i>1 then I.SameLine() end
         if I.RadioButton(page,ui.page==page) then ui.page=page end
     end
@@ -461,6 +566,7 @@ function M.draw(s,cfg)
     if old~=cfg.botKeys.open then save(s) end
     I.Separator()
     if ui.page=='Orders' then commandPage(s,cfg)
+    elseif ui.page=='Hotkeys' then hotkeys(s,cfg)
     elseif ui.page=='Spells' then spellPage(s,cfg)
     elseif ui.page=='Groups' then Panels.bots(s,cfg)
     elseif ui.page=='Raid' then raidPage(s,cfg)

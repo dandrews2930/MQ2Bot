@@ -1,6 +1,10 @@
-# MQ2Bot 1.6.0
+# MQ2Bot 1.7.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Faster raid fill** uses a 150 ms command delay and can spawn more bots while an invitation is pending. Adjust **Bots → Raid → Plan → Fill delay** for your server.
+
+**Editable bot hotkeys** are under **Bots → Hotkeys** or `/mq2bot hotkeys`. Save separate 80% and 60% buttons for heal over time, fast heals and very fast heals. Each button can set one or several thresholds. You can also save a single custom bot command. [Set up hotkeys](mq2bot/README.md#heal-presets-and-custom-commands).
 
 **Session** now includes [live raid DPS, named alerts, learned respawn intervals, history and zone profiles](mq2bot/README.md#session-tools). Use `/mq2bot dps` to see each bot's damage or enable a compact top-five meter.
 

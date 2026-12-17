@@ -55,7 +55,8 @@ local function begin(s,cfg,mode,slots,auto,now)
         return finish(s,'Fill needs the raid leader and an unlocked raid.')
     end
     if mode~='fill' and mode~='apply' then return finish(s,'Unknown raid action.') end
-    s.raidJob={slots=Data.copy(slots),auto=auto,mode=mode,zone=s.zoneKey,next=now,i=1,changed=0,skips=0,untilMs=now+300000}
+    s.raidJob={slots=Data.copy(slots),auto=auto,mode=mode,zone=s.zoneKey,next=now,i=1,changed=0,skips=0,
+        pending={},seen={},untilMs=now+300000}
     s.raidNote=mode=='fill' and 'Checking missing bots' or 'Checking assignments'
 end
 local function spawned(name)
@@ -63,42 +64,68 @@ local function spawned(name)
     return (tonumber(unit.ID()) or 0)>0 and (unit.CleanName() or ''):lower()==name:lower()
         and unit.Type()~='Corpse' and not unit.Dead()
 end
-local function advance(j,skipped)
-    j.i=j.i+1
-    j.invited,j.spawned=nil,nil
-    if skipped then j.skips=j.skips+1 end
+function M.delay(raid)
+    return math.max(100,math.min(1000,math.floor(tonumber(raid.fillDelay) or 150)))
 end
+-- Keep a small window of names in flight. A slow spawn must not block the
+-- next bot, but wait for raid confirmation before sending another invite.
 local function fill(s,j,now)
     if s.liveBots.count>0 and (not leader() or T.Raid.Locked()) then return finish(s,'Raid locked or leadership changed.') end
-    while j.i<=72 do
-        local name=j.slots[j.i]
-        local k=name and name:lower()
-        local bot=k and s.botMap[k]
-        local live=k and s.liveBots.raid[k]
-        if not bot or not bot.owned or name==T.Me.Name() or (live and live.here) then
-            advance(j)
-        elseif j.invited then
-            if live then advance(j)
-            elseif now-j.invited>=6000 then advance(j,true)
-            else return end
-        elseif spawned(name) then
-            if live then advance(j)
-            elseif s.liveBots.count>=72 then return finish(s,'Raid full.')
-            else
-                mq.cmdf('/raidinvite %s',name)
-                j.invited,j.next,j.changed=now,now+850,j.changed+1
-                s.raidNote='Inviting '..name
-                return
-            end
-        elseif not j.spawned then
-            mq.cmdf('/say ^spawn %s',name)
-            j.spawned,j.next=now,now+550
-            s.raidNote='Spawning '..name
-            return
-        elseif now-j.spawned>=7000 then advance(j,true)
-        else return end
+    local raid=s.liveBots.raid
+    local reserved,inviting=0,false
+    for i=#j.pending,1,-1 do
+        local p=j.pending[i]
+        local live=raid[p.key]
+        local done=live and (live.here or p.invited or spawned(p.name))
+        local expired=p.invited and now-p.invited>=6000
+            or (not p.invited and p.sent and now-p.sent>=7000 and not spawned(p.name))
+        if done or expired or not (s.botMap[p.key] and s.botMap[p.key].owned) then
+            table.remove(j.pending,i)
+            if not done then j.skips=j.skips+1 end
+        else
+            if not live then reserved=reserved+1 end
+            if p.invited then inviting=true end
+        end
     end
-    finish(s,('Fill complete. %d invites sent, %d unavailable.'):format(j.changed,j.skips))
+    local self=T.Me.Name():lower()
+    while j.i<=72 and #j.pending<6 do
+        local name=j.slots[j.i]
+        local k=Keys.valid(name) and name:lower()
+        local bot=k and s.botMap[k]
+        local live=k and raid[k]
+        if bot and bot.owned and k~=self and not j.seen[k] and not (live and (live.here or spawned(name))) then
+            if not live and s.liveBots.count+reserved>=72 then
+                if reserved>0 then break end
+                return finish(s,'Raid full.')
+            end
+            j.seen[k]=true
+            j.pending[#j.pending+1]={key=k,name=name}
+            if not live then reserved=reserved+1 end
+        end
+        j.i=j.i+1
+    end
+    if #j.pending==0 then
+        return finish(s,('Fill complete. %d invites sent, %d unavailable.'):format(j.changed,j.skips))
+    end
+    if s.liveBots.count+reserved>72 then return finish(s,'Raid capacity changed. Check the plan.') end
+    local nextSpawn
+    for _,p in ipairs(j.pending) do
+        if not p.invited then
+            if spawned(p.name) then
+                if not raid[p.key] and not inviting and s.liveBots.count<72 then
+                    mq.cmdf('/raidinvite %s',p.name)
+                    p.invited,j.changed=now,j.changed+1
+                    s.raidNote='Inviting '..p.name
+                    return
+                end
+            elseif not p.sent and not nextSpawn then nextSpawn=p end
+        end
+    end
+    if nextSpawn then
+        mq.cmdf('/say ^spawn %s',nextSpawn.name)
+        nextSpawn.sent=now
+        s.raidNote='Spawning '..nextSpawn.name
+    end
 end
 local function findRow(list,name)
     for i=1,math.min(72,tonumber(list.Items()) or 0) do
@@ -194,7 +221,11 @@ local function tick(s,cfg,now)
         return finish(s,'Raid work stopped. Check combat, cursor and roster settings.')
     end
     if now<j.next then return end
-    if j.mode=='apply' then assign(s,j,now) else fill(s,j,now) end
+    if j.mode=='apply' then assign(s,j,now) else
+        local delay=M.delay(cfg.raid)
+        j.next,s.nextRaid=now+delay,now+delay
+        fill(s,j,now)
+    end
 end
 function M.tick(s,cfg)
     local now=mq.gettime()

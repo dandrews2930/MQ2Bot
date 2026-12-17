@@ -1,4 +1,4 @@
-# MQ2Bot 1.6.0
+# MQ2Bot 1.7.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -162,11 +162,23 @@ You can store 18 buttons. The compact bar shows six per page. **Orders** lets yo
 
 The picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. If the file is unavailable, try the complete name. The picker can show spells the bot has not learned. Your server decides which [forced casts](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_cast.cpp) are available. The command status reports a request, not a successful cast.
 
+### Heal presets and custom commands
+
+1. Open **Bots → Hotkeys** or type `/mq2bot hotkeys`. Choose **Heal thresholds** and select all spawned bots, a class or one named bot.
+2. Check the heals to change. Use **80%** to set all checked types or adjust the sliders individually from 0 to 100. Unchecked types keep their current settings.
+3. Review the commands. Leave the label blank for an automatic name or type your own. Click **Add to bar**. Change the percentage to **60%** and use **Save as new** to keep both buttons. **Save changes** replaces the selected button in place.
+4. Press a saved button to send its orders. The compact bar and `/mq2bot key 1` use the same list. Click **Edit** in the saved command list to change a preset. Use **Orders** to reorder or remove it.
+
+The presets send `^spellmaxthresholds` for `hotheals`, `fastheals` and `veryfastheals` in that order, 100 ms apart. For example, `^spellmaxthresholds fastheals 80 spawned` sets the maximum target HP for fast heals. Clear your self-target first. [EQEmu handles self-targeted thresholds as character settings](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_spell_max_thresholds.cpp), so the preset stops if you target yourself. Check server feedback for accepted orders.
+
+**Custom command** saves one literal EQEmu bot order, including its recipient if needed. Type the leading `^` and omit `/say`. Use letters, numbers, spaces, underscores and hyphens, up to 180 characters. Server aliases may vary. Saving a key does not issue the order. When clicked, a custom command runs as typed, using your existing game target if the command depends on it.
+
 ## Raid and gear
 
 **Bots → Raid → Live** shows six groups per page. Hover a member for available HP and mana. Choose a member to give orders or create a spell button. **Plan** holds an editable layout. Use **Capture live**, load a saved layout or start a new one. Drag between slots to swap, or select **Move** and click a destination on either page. Save a named copy with **Save layout**. Editing the plan alone never rearranges a live raid.
 
-- **Fill missing** checks the current plan and spawns or invites known bots one at a time. Known names come from the current owner's local EmuBot records, saved bot groups or **Add my bot**. Use only names you own. A name from an imported layout alone does not count as a bot you own.
+- **Fill missing** checks the current plan. It tracks up to six missing bots at a time and can request another spawn while an invitation is pending. Each invitation waits for the bot to appear in zone. MQ2Bot checks the live roster before the next invite. Known names come from the current owner's local EmuBot records, saved bot groups or **Add my bot**. Use only names you own. A name from an imported layout alone does not count as a bot you own.
+- **Fill delay** sets the minimum gap between spawn and invite commands for both manual fill and automatic refill. The default is 150 ms. Choose 100–1,000 ms in **Plan** and click **Save speed**. Raise it if your server misses requests. Cancel the job at any time. Combat, zoning, death, a locked raid or lost leadership will stop the fill.
 - **Apply groups** requires a locked raid and raid leadership. The script uses the EQ raid window to select each known bot and verifies its name before moving it. It skips players and reports full groups. Free a slot in EQ to resolve a swap between two full groups. MQ2Bot leaves the raid lock under your control.
 - **Refill saved raid** is optional. Enable **Use EQEmu bots**, save a plan, then enable refill. It checks the saved plan between fights while running as leader of an unlocked raid. Loading a different layout turns refill off. The existing five-bot group editor is under **Bots → Groups**.
 - **Upgrades** scans your own raid bots, compares equipment and handles individual item handoffs. Live groups take precedence, including ungrouped members. An asterisk marks a planned group.
@@ -295,6 +307,7 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot gear` | Open raid gear scans, comparisons and handoffs |
 | `/mq2bot bar` | Toggle the compact bot hotbar |
 | `/mq2bot key 1` | Send the first saved hotkey to its stored recipient |
+| `/mq2bot hotkeys` | Create or edit heal presets and custom bot commands |
 | `/mq2bot key attack` | Send a manual order to all spawned bots. Also accepts summon, guard, follow, hold, release and auras. |
 | `/mq2bot radar` | Open the Moonlit Keep camp radar |
 | `/mq2bot classic` | Open the original tabbed interface |

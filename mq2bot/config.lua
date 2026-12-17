@@ -52,7 +52,7 @@ function M.defaults()
         botKeys = {open=false,pins={},auras={
             {id=8468,name="Champion's Aura"},{id=8477,name='Bloodlust Aura'},
         }},
-        raid = {slots={},saved={},selected='',owned={},maintain=false},
+        raid = {slots={},saved={},selected='',owned={},maintain=false,fillDelay=150},
         buffs = { enabled = false, spells = {}, book = {}, autoMem = true, swapGem = 0 },
         camp = {
             enabled = false,

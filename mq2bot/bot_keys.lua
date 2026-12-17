@@ -1,5 +1,5 @@
--- Manual EQEmu commands. A button holds structured spell and recipient data,
--- never arbitrary chat text. All commands run in the controller, outside ImGui.
+-- Manual EQEmu orders. Validate each saved key again on use. The controller
+-- sends a single /say per step, never a pasted MQ command or macro.
 local mq=require('mq')
 local T=mq.TLO
 local Config=require('config')
@@ -53,9 +53,71 @@ function M.pin(keys,entry,who,label)
     keys.open=true
     return true,'Added '..p.label..' to button '..#keys.pins..'.'
 end
+M.heals={
+    {key='hotheals',label='Heal over time',short='HoT'},
+    {key='fastheals',label='Fast heals',short='Fast'},
+    {key='veryfastheals',label='Very fast heals',short='VFast'},
+}
+-- Use the same builder for the preview, the saved button and actual dispatch.
+function M.preview(p)
+    if p.kind=='custom' then
+        local cmd=p.command
+        if type(cmd)~='string' or #cmd>180 or not cmd:match('^%^[a-zA-Z][a-zA-Z0-9_ %-]*$') then
+            return nil,'Enter one ^command using letters, digits, spaces, underscores or hyphens.'
+        end
+        return {tidy(cmd:sub(2))},cmd:match('^%^(%S+)'),'Custom'
+    end
+    if p.kind~='heals' or type(p.levels)~='table' then return nil,'Invalid preset.' end
+    local selector,scope=M.recipient(p.who)
+    if not selector then return nil,'Choose a class or enter a bot name.' end
+    local lines,short,level={},nil,nil
+    for _,h in ipairs(M.heals) do
+        local v=p.levels[h.key]
+        if v~=nil then
+            if type(v)~='number' or v%1~=0 or v<0 or v>100 then return nil,'Choose a percentage from 0 to 100.' end
+            lines[#lines+1]=('spellmaxthresholds %s %d %s'):format(h.key,v,selector)
+            short=short and 'Heals' or h.short
+            if level==nil then level=v elseif level~=v then level=false end
+        end
+    end
+    if not short then return nil,'Select at least one heal type.' end
+    return lines,level and (short..' '..level..'%') or 'Heal mix',scope
+end
+function M.saveButton(keys,draft,slot)
+    local lines,title=M.preview(draft)
+    if not lines then return nil,title end
+    local label=tidy(draft.label)
+    if label:find('[%c#]') or #label>32 then return nil,'Use a label of up to 32 characters without #.' end
+    local pins=keys.pins
+    if slot and (not pins[slot] or not pins[slot].kind) then return nil,'Select the button again.' end
+    if not slot and #pins>=18 then return nil,'Remove a button before adding more.' end
+    for i,old in ipairs(pins) do
+        if i~=slot and old.kind then
+            local other=M.preview(old)
+            if other and table.concat(other,'\n')==table.concat(lines,'\n') then
+                return nil,'Already on button '..i..'.'
+            end
+        end
+    end
+    local p={kind=draft.kind,name=title,label=label~='' and label or title,autoLabel=label==''}
+    if p.kind=='heals' then
+        local w=draft.who
+        p.who={mode=w.mode,class=w.class,name=w.name}
+        p.levels={}
+        for _,h in ipairs(M.heals) do p.levels[h.key]=draft.levels[h.key] end
+    else p.command='^'..lines[1] end
+    slot=slot or #pins+1
+    pins[slot]=p
+    keys.open=true
+    return slot,'Saved '..p.label..' on button '..slot..'.'
+end
 local function notice(state,msg)
     state.keyStatus=msg
     state.keyUntil=mq.gettime()+4000
+end
+local function selfTarget()
+    local id=tonumber(T.Target.ID()) or 0
+    return id>0 and id==tonumber(T.Me.ID())
 end
 function M.request(state,cfg,action,who)
     if state.keyJob then notice(state,'Finish the previous command first.') return false end
@@ -63,16 +125,25 @@ function M.request(state,cfg,action,who)
     if pin then who=pin.who
     elseif action~='auras' and not M.actions[action] then notice(state,'Unknown button.') return false end
     local selector,label=M.recipient(who)
-    if not selector then notice(state,'Choose a class or a bot first.') return false end
+    local lines
+    if pin and pin.kind then
+        local message
+        lines,message=M.preview(pin)
+        if not lines then notice(state,message) return false end
+        if pin.kind=='heals' and selfTarget() then
+            notice(state,'Clear your self-target before changing bot heals.') return false
+        end
+    elseif not selector then notice(state,'Choose a class or a bot first.') return false end
     local target=tonumber(T.Target.ID()) or 0
     if action=='attack' and (target<=0 or T.Target.Type()~='NPC' or T.Target.Dead()~=false) then
         notice(state,'Target a living NPC first.') return false
     end
     local entries
-    if pin then entries={pin}
+    if pin and not lines then entries={pin}
     elseif action=='auras' then entries=cfg.botKeys.auras end
     local now=mq.gettime()
-    state.keyJob={action=action,entries=entries,selector=selector,label=label,zone=state.zoneKey,
+    state.keyJob={action=action,entries=entries,lines=lines,selector=selector,label=label,zone=state.zoneKey,
+        custom=pin and pin.kind=='custom',heals=pin and pin.kind=='heals',
         target=target,at=now,expires=now+1800,profile=cfg.profile}
     return true
 end
@@ -84,8 +155,11 @@ local function send(state,cfg,now)
         or (tostring(T.Zone.ID())..'/'..tostring(T.Me.Instance()))~=job.zone then
         state.keyJob=nil notice(state,'Command cancelled. Character or zone changed.') return
     end
-    if (job.action=='attack' or job.entries) and (tonumber(T.Target.ID()) or 0)~=job.target then
+    if (job.action=='attack' or job.entries or job.custom) and (tonumber(T.Target.ID()) or 0)~=job.target then
         state.keyJob=nil notice(state,'Target changed. Click again.') return
+    end
+    if job.heals and selfTarget() then
+        state.keyJob=nil notice(state,'Stopped heal orders because you targeted yourself.') return
     end
     if job.action=='attack' and (T.Target.Type()~='NPC' or T.Target.Dead()~=false) then
         state.keyJob=nil notice(state,'Attack cancelled. No living NPC.') return

@@ -91,6 +91,8 @@ local function handleCommand(...)
         cfg.botKeys.open=not cfg.botKeys.open
     elseif sub == 'bots' then
         UI.openBots(State,cfg,'Orders')
+    elseif sub == 'hotkeys' then
+        UI.openBots(State,cfg,'Hotkeys')
     elseif sub == 'gear' then
         UI.openBots(State,cfg,'Upgrades')
     elseif sub=='dps' or sub=='alerts' or sub=='history' or sub=='zones' or sub=='discord' then
@@ -159,7 +161,7 @@ local function handleCommand(...)
     elseif sub == '' then
         State.uiOpen = not State.uiOpen
     else
-        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|bar|bots|gear|key|radar|dps|alerts|discord|history|zones|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
+        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|rescan|hud|bar|bots|gear|key|hotkeys|radar|dps|alerts|discord|history|zones|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
     end
 end
 
