@@ -6,6 +6,7 @@ local Rules = require('loot_rules')
 local Groups = require('roster')
 local Buffs = require('upkeep')
 local Camp = require('camp')
+local Areas = require('areas')
 local Emergency = require('emergency')
 local Rotation = require('rotation')
 local Builder = require('rotation_builder')
@@ -13,6 +14,7 @@ local P = {}
 local input
 function P.reset()
     input = {mob='', filter='', title='', names='', slot=1, effect='', history='', takenOnly=true,camp='',spell='',spellFilter=''}
+    input.area,input.radius,input.height='',40,30
 end
 P.reset()
 
@@ -37,6 +39,60 @@ end
 local function col(text)
     I.TableNextColumn()
     I.TextWrapped('%s', tostring(text))
+end
+
+function P.areas(state,cfg,marker,zone)
+    I.SeparatorText('Blacklisted areas')
+    I.TextWrapped('Avoid destinations and direct crossings in this zone. Curved Nav routes can still enter an area. Red rings on Radar show enabled areas.')
+    input.area=I.InputText('Area name (optional)',input.area)
+    input.radius=I.SliderInt('Area radius',input.radius,5,2000,'%d ft')
+    input.height=I.SliderInt('Area height +/-',input.height,1,1000,'%d ft')
+    local current=Areas.zone()
+    local function add(point,key)
+        local ok,message=Areas.add(cfg,key,point,input.area,input.radius,input.height)
+        input.areaNotice=message
+        if ok then input.area='' state.uiCommand='save' end
+    end
+    if I.Button('Blacklist here') then add(Areas.point(T.Me),current) end
+    I.SameLine()
+    if I.Button('Blacklist target') then
+        add((tonumber(T.Target.ID()) or 0)>0 and Areas.point(T.Target),current)
+    end
+    if marker then
+        I.SameLine()
+        if I.Button('Blacklist marker') then add(marker,zone) end
+    end
+    if input.areaNotice then I.TextWrapped('%s',input.areaNotice) end
+    local list=Areas.list(cfg)
+    if not list or #list==0 then return end
+    local remove
+    tableView('zone_areas',{{'On',38},{'Area'},{'Y / X / Z'},{'Radius / +/- Z',112},{'',79}},145,function()
+        for i,a in ipairs(list) do
+            I.TableNextRow()
+            I.TableNextColumn()
+            local enabled,changed=I.Checkbox('##area'..i,a.enabled~=false)
+            if changed then
+                if enabled and cfg.camp.enabled and cfg.camp.point and tostring(cfg.camp.point.zone)==current
+                        and Areas.inside(a,cfg.camp.point) then
+                    input.areaNotice='This area would cover your active camp.'
+                else
+                    a.enabled=enabled
+                    input.areaNotice=nil
+                    state.uiCommand='save'
+                end
+            end
+            col(a.name)
+            col(('%.0f / %.0f / %.0f'):format(a.y,a.x,a.z))
+            col(a.radius..' / '..a.height)
+            I.TableNextColumn()
+            if I.SmallButton('Remove##area'..i) then remove=i end
+        end
+    end)
+    if remove then
+        input.areaNotice='Removed '..table.remove(list,remove).name
+        if #list==0 then cfg.areas[current]=nil end
+        state.uiCommand='save'
+    end
 end
 
 function P.camps(state,cfg)

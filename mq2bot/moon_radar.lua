@@ -3,6 +3,7 @@ local mq=require('mq')
 local I=require('ImGui')
 local D=require('moon_skin')
 local Radar=require('radar')
+local Areas=require('areas')
 local Rules=require('loot_rules')
 local M={}
 local min,max,floor,ceil,cos,sin=math.min,math.max,math.floor,math.ceil,math.cos,math.sin
@@ -123,6 +124,21 @@ local function map(x,y,w,h,r,state,cfg,now)
     local scale=radius/r.range
     local limit=r.radius*scale
     dial(cx,cy,radius,limit,cfg)
+    for _,a in ipairs(Areas.list(cfg) or {}) do
+        if a.enabled~=false then
+            local dx,dy=Radar.offset(a,r.center,scale)
+            local rad=a.radius*scale
+            local u,v
+            for i=0,64 do
+                local angle=i*math.pi/32
+                local px,py=dx+rad*cos(angle),dy+rad*sin(angle)
+                if px*px+py*py<=radius*radius then
+                    if u then D.lineTo(u,v,cx+px,cy+py,D.red,2,215) end
+                    u,v=cx+px,cy+py
+                else u=nil end
+            end
+        end
+    end
     local camp=cfg.camp
     local saved=camp.saved[camp.selected]
     local title=r.anchor and (saved and saved.name or 'Camp') or 'Follow player'
@@ -342,6 +358,7 @@ function M.draw(state,cfg)
     if state.saveNotice then I.SameLine() I.TextDisabled('%s',state.saveNotice) end
     if r.limited then I.TextWrapped('Crowded area. Radar checks the nearest 96 NPCs and 40 NPC corpses.') end
     I.TextWrapped('%s','L marks learned timers. See Session > Alerts for samples. Set respawn to 0 to hide estimates.')
+    require('panels').areas(state,cfg,selected(r),r.zone)
 end
 function M.classic(state,cfg)
     local n=D.push(cfg.ui)

@@ -1,6 +1,7 @@
 -- Fixed hunting area. Only a deliberate Set Camp action moves the center.
 local mq = require('mq')
 local Nav = require('nav')
+local Areas = require('areas')
 local T = mq.TLO
 local M = {}
 local trip
@@ -32,6 +33,8 @@ function M.setHere(state, cfg)
     end
     local point = position(me)
     if not point then return false, 'Cannot read your position.' end
+    local blocked=Areas.blocked(cfg,point)
+    if blocked then return false,blocked end
     point.zone, point.name = tonumber(T.Zone.ID()), T.Zone.ShortName()
     point.instance = tonumber(me.Instance())
     point.character, point.server = me.Name(), T.EverQuest.Server()
@@ -58,6 +61,8 @@ function M.check(cfg)
     if p.zone ~= tonumber(T.Zone.ID()) or p.instance ~= tonumber(T.Me.Instance()) then
         return false, 'Camp is in another zone or instance.'
     end
+    local blocked=Areas.blocked(cfg,p)
+    if blocked then return false,'Camp is inside a blacklisted area.' end
     return true
 end
 
@@ -97,6 +102,7 @@ function M.use(cfg,key)
     local c=cfg.camp
     local saved=c.saved[key]
     if not saved or not current(saved.point) then return false,'Camp is unavailable in this zone or instance.' end
+    if Areas.blocked(cfg,saved.point) then return false,'Camp is inside a blacklisted area.' end
     M.stop()
     c.point,c.radius,c.height=copy(saved.point),saved.radius,saved.height
     c.enabled,c.selected=true,key
@@ -155,28 +161,30 @@ function M.returnHome(state, cfg, now)
         M.stop()
         return nil
     end
+    local blocked=Areas.blocked(cfg,point,here)
+    if blocked then M.stop() return 'Camp route blocked - '..blocked,true end
     if trip and (trip.point ~= point or trip.warp ~= warp) then
         M.stop()
         return 'Updating return to camp'
     end
-    if trip and trip.error then return trip.error end
+    if trip and trip.error then return trip.error,true end
     if not trip then
         if T.Me.Casting() or T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
                 or (tonumber(T.Cursor.ID()) or 0) > 0 or T.Me.Moving() or Nav.inUse() then
             return 'Waiting to return to camp'
         end
         local ok, reason = Nav.returnToCamp(point, warp)
-        if not ok then return 'Return to camp - ' .. reason end
+        if not ok then return 'Return to camp - ' .. reason,true end
         trip = {point=point, warp=warp, start=now}
         Nav.trackTravel(trip, dist, now, here)
     elseif warp then
-        if now - trip.start > 3000 then return failed(state, 'Camp warp failed') end
+        if now - trip.start > 3000 then return failed(state, 'Camp warp failed'),true end
     elseif now - trip.start > 1200 and not Nav.isActive('camp') then
-        return failed(state, 'Camp route ended early')
+        return failed(state, 'Camp route ended early'),true
     else
         Nav.trackTravel(trip, dist, now, here)
         if now - trip.progress > cfg.nav.stuckTimeout * 1000 then
-            return failed(state, 'Stuck returning to camp')
+            return failed(state, 'Stuck returning to camp'),true
         end
     end
     return ('Returning to camp (%.1f ft)'):format(dist)

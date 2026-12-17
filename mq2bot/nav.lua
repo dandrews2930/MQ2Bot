@@ -3,6 +3,7 @@
 -- route. MQ2RWarp acts once on the verified current target.
 
 local mq = require('mq')
+local T,Areas=mq.TLO,require('areas')
 
 local M = {
     id = 'nav',
@@ -127,30 +128,108 @@ function M.stopMovement(owner)
     return true
 end
 
-local function statusForConfig(cfg)
-    local ok, err = M.ready(cfg.nav.useWarp)
-    if not ok then return err end
-    if cfg.nav.useWarp then return 'MQ2RWarp ready' end
-    if cfg.nav.waypointFile == '' then
-        return 'Ready (no waypoint file)'
+local follow,nextWarp
+function M.following(cfg)
+    return cfg.nav.enabled==true
+end
+
+local function friendly(unit)
+    local kind=unit.Type()
+    return (kind=='PC' or kind=='Bot') and unit.Dead()==false and
+        (tonumber(unit.ID()) or 0)>0 and unit.ID()~=T.Me.ID()
+end
+
+function M.setLeader(cfg,name)
+    if (name or ''):lower()=='off' then
+        cfg.nav.enabled=false
+        return true,'Follow off'
     end
-    return 'Ready'
+    if (name or ''):lower()=='target' then
+        if not friendly(T.Target) then return false,'Target a living player or bot first.' end
+        name=T.Target.CleanName()
+    end
+    if not name or not name:match('^%a+$') or #name>63 or name:lower()==(T.Me.Name() or ''):lower() then
+        return false,'Use /mq2bot follow Name, target or off.'
+    end
+    cfg.nav.enabled,cfg.nav.followName=true,name
+    return true,'Follow '..name..' while running'
+end
+
+local function release()
+    M.stopMovement('follow')
+    follow=nil
+end
+
+function M.yieldFollow(state,cfg)
+    if follow and (not M.following(cfg) or follow.name~=cfg.nav.followName or follow.warp~=cfg.nav.useWarp) then release() end
+    if state.addCount>0 or T.Me.Combat() or T.Me.CombatState()=='COMBAT'
+            or (cfg.combat.enabled and T.Target.Type()=='NPC') or state.hold or state.maintenance
+            or T.Me.Casting() or T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
+            or (tonumber(T.Cursor.ID()) or 0)>0 then release() return true end
+end
+
+local function advance(state,cfg)
+    local n=cfg.nav
+    if not M.following(cfg) or (cfg.nav.followName or '')=='' then return 'Choose a leader' end
+    if M.yieldFollow(state,cfg) then return state.hold or 'Follow on hold' end
+    local Camp=require('camp')
+    if Camp.returning() or state.lootBusy or state.lootCorpse or state.buffWork or state.autoMem then
+        return 'Waiting for other tasks'
+    end
+    local name=n.followName
+    if not name:match('^%a+$') or #name>63 then return 'Enter a character name' end
+    local unit=T.Spawn('= '..name)
+    if not friendly(unit) or (unit.CleanName() or ''):lower()~=name:lower() then return 'Waiting for '..name end
+    local id,distance=tonumber(unit.ID()),tonumber(unit.Distance3D())
+    if not distance or not Areas.point(unit) then return 'Waiting for position' end
+    if not Camp.contains(cfg,unit) then return name..' outside camp radius' end
+    local blocked=Areas.destination(cfg,unit)
+    if blocked then return blocked end
+    local radius=math.max(5,math.min(100,n.followDistance or 20))
+    if follow and (follow.id~=id or follow.radius~=radius) then release() end
+    local now=mq.gettime()
+    if distance<=radius or (not M.isActive('follow') and distance<=radius+3) then
+        return ('Near %s (%.0f ft)'):format(name,distance)
+    end
+    if not follow then
+        follow={id=id,name=name,warp=n.useWarp,radius=radius,retry=0}
+    end
+    if now<follow.retry then return 'Follow stalled - retrying shortly',true end
+    M.trackTravel(follow,distance,now)
+    if now-follow.progress>n.stuckTimeout*1000 then
+        M.stopMovement('follow')
+        follow.retry,follow.best=now+5000,nil
+        return 'Follow stalled - retrying shortly',true
+    end
+    if not M.isActive('follow') and now>=(follow.nextMove or 0) then
+        local ok,reason
+        if n.useWarp then
+            if now<(nextWarp or 0) then return 'Waiting for follow warp',true end
+            ok,reason=M.returnToCamp(Areas.point(unit),true)
+            if ok then nextWarp=now+3000 end
+        else
+            ok,reason=M.moveToSpawn(id,radius,'follow',false)
+        end
+        if not ok then return reason end
+        follow.nextMove=now+(n.useWarp and 3000 or 1500)
+    end
+    return ('Following %s (%.0f ft)'):format(name,distance),true
 end
 
 function M.start(state, cfg)
-    state.modules.nav.status = statusForConfig(cfg)
+    state.modules.nav.status = 'Ready'
 end
 
 function M.tick(state, cfg)
-    -- TODO: load waypoints and advance them with MQ2Nav.
-    -- TODO: detect stuck states using cfg.nav.stuckTimeout and recover.
-    -- TODO: expose travel and follow modes through the controller.
-    state.modules.nav.status = statusForConfig(cfg)
+    local status,keep=advance(state,cfg)
+    state.modules.nav.status=status
+    if not keep then release() end
 end
 
 function M.stop(state)
+    release()
+    nextWarp=nil
     state.modules.nav.status = 'Idle'
-    -- Combat and loot manage their own movement even with waypoints disabled.
 end
 
 return M

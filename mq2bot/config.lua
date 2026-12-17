@@ -46,8 +46,10 @@ function M.defaults()
             leveling = false, levelingBelow = 6,
             minLevel = 0, maxLevel = 0, manageAdds = true, skipSeconds = 60,
             noDamageSeconds = 45,
+            smartPull = false, pullRadius = 40, pullNeighbors = 0, pullSight = false, bringHome = false,
         },
-        recovery = { acceptRez = true },
+        recovery = { acceptRez = true, returnCamp = false },
+        areas = {},
         groups = { saved = {}, selected = '', maintain = false },
         botKeys = {open=false,pins={},auras={
             {id=8468,name="Champion's Aura"},{id=8477,name='Bloodlust Aura'},
@@ -77,7 +79,7 @@ function M.defaults()
             useWarp = false,
             warpOnStall = false,
             warpDelay = 8,
-            followDistance = 20,
+            followDistance = 20, followName = '',
             waypointFile = '',
             stuckTimeout = 5,
         },
@@ -156,6 +158,8 @@ function M.load()
     end
     if saved then
         merge(cfg, saved)
+        -- The old placeholder for waypoints did not activate follow.
+        if saved.nav and saved.nav.followName==nil then cfg.nav.enabled=false end
         -- An enabled stub in v0.2 never actually took items. Require fresh opt-in.
         if saved.version == 1 then cfg.loot.enabled = false end
         cfg.version, cfg.profile = 3, key

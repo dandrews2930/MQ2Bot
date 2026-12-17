@@ -2,6 +2,7 @@
 local mq = require('mq')
 local Nav = require('nav')
 local Camp = require('camp')
+local Areas = require('areas')
 local Items = require('loot_items')
 local T = mq.TLO
 local M = { id = 'loot', label = 'Looting' }
@@ -90,7 +91,7 @@ local function scan(cfg, now)
         local spawn = T.NearestSpawn(i .. ',' .. filter)
         local id = tonumber(spawn.ID()) or 0
         if id > 0 and not seen[id] and distance(position(spawn), run.origin) <= radius
-                and Camp.contains(cfg, spawn) then
+                and Camp.contains(cfg, spawn) and not Areas.destination(cfg,spawn) then
             seen[id] = true
             if (run.visited[id] or 0) <= now then ids[#ids+1] = id end
         end
@@ -132,6 +133,9 @@ local function step(state, cfg, now)
     if cfg.camp.enabled and not job.pending and (not job.items or window)
             and not Camp.contains(cfg, T.Spawn(job.id)) then
         return finish(state, now, 'Outside camp')
+    end
+    if not job.pending and Areas.destination(cfg,T.Spawn(job.id)) then
+        return finish(state,now,'Blacklisted corpse or route')
     end
     if job.items then
         local done, err = Items.tick(state, cfg.loot, job, now, window)
@@ -249,6 +253,11 @@ function M.tick(state, cfg)
     if state.buffWork or state.maintenance or state.autoMem then
         state.lootBusy = false
         status.status = 'Waiting for preparation'
+        return
+    end
+    if not run.job and Nav.isActive('follow') then
+        state.lootBusy = false
+        status.status = 'Waiting for follow to stop'
         return
     end
     if Camp.returning() then

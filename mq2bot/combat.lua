@@ -221,6 +221,58 @@ end
 
 -- Never enqueue a timed chat command. Check the same living NPC and the
 -- character's actual attack state again before the second command.
+-- Only targets picked by our ordinary hunt can become pulls. Stop walking
+-- out as soon as the mob appears on extended target, then let it close.
+local function clearPull()
+    if runtime.pull and runtime.pull.back then Camp.stop() end
+    runtime.pull=nil
+end
+
+local function pullHome(state,cfg,target,now)
+    local p=runtime.pull
+    if not p then return end
+    local t=mq.TLO.Target
+    local aggro=state.addCount>0 and (tonumber(mq.TLO.SpawnCount('npc xtarhater id '..target.id)()) or 0)>0
+    if state.addCount>1 or (state.addCount>0 and not aggro) then return clearPull() end
+    if not aggro then
+        if p.back or (p.tag and now-p.tag>=4000) then return clearPull() end
+        local inRange=target.distance<=(cfg.rotation.enabled and cfg.rotation.ranged and cfg.rotation.range
+            or Nav.meleeRange(cfg,tonumber(t.MaxRangeTo())))
+        if not p.tag and (inRange or now>=(p.check or 0)) then
+            local score,reason=Targets.pullScore(cfg,t,false)
+            if not score then
+                clearPull()
+                abandon(state,cfg,target,reason)
+                return true
+            end
+            p.check=now+300
+        end
+        return
+    end
+    if not p.home or p.home~=cfg.camp.point or not cfg.mobs.bringHome then return clearPull() end
+    if not p.back then
+        p.back=now
+        setAttack(false)
+        stopApproach()
+        runtime.fight,runtime.orders,runtime.facedTargetId=nil,nil,0
+    end
+    local status,failed=Camp.returnHome(state,cfg,now)
+    if status then
+        if now-p.back>30000 or failed then
+            state.addLog('warn','Ending pull - '..status)
+            return clearPull()
+        end
+        state.modules.combat.status='Pulling '..target.name..' - '..status
+        return true
+    end
+    p.wait=p.wait or now
+    local reach=cfg.rotation.enabled and cfg.rotation.ranged and cfg.rotation.range
+        or Nav.meleeRange(cfg,tonumber(t.MaxRangeTo()))
+    if target.distance<=reach or now-p.wait>=10000 then return clearPull() end
+    state.modules.combat.status='At camp - waiting for '..target.name
+    return true
+end
+
 local function orderBots(state, cfg, target, now, ranged)
     if not cfg.combat.useBots or (not ranged and not mq.TLO.Me.Combat()) then return end
     local selected = mq.TLO.Target
@@ -331,7 +383,9 @@ local function engageTarget(state, cfg, target, now)
         state.modules.combat.status = 'Closing in on ' .. target.name
         return
     end
-    orderBots(state, cfg, target, now, ranged)
+    local pull=runtime.pull
+    if pull then pull.tag=pull.tag or now end
+    if not pull or not pull.home then orderBots(state, cfg, target, now, ranged) end
     Rotation.tick(state,cfg,target,now)
     state.modules.combat.status = string.format('%s %d%% (%.1f)', target.name, target.hp, distance)
 end
@@ -352,10 +406,12 @@ end
 
 function M.tick(state, cfg)
     local now = mq.gettime()
-    local camping = cfg.camp.enabled
+    local following=Nav.following(cfg)
+    local camping = cfg.camp.enabled and not following
     local ranged=cfg.rotation.enabled and cfg.rotation.ranged
     if not camping and Camp.returning() then Camp.stop() end
     if ranged and not Rotation.hasActions(cfg.rotation,state) then
+        clearPull()
         runtime.orders,runtime.fight=nil,nil
         setAttack(false)
         stopApproach()
@@ -367,6 +423,7 @@ function M.tick(state, cfg)
         return
     end
     if state.lootBusy or state.maintenance then
+        clearPull()
         runtime.orders, runtime.fight = nil, nil
         setAttack(false)
         stopApproach()
@@ -381,23 +438,35 @@ function M.tick(state, cfg)
         return
     end
     local target = readTarget()
+    if runtime.pull and (not target or target.dead or target.id~=runtime.pull.id or target.type~='NPC'
+            or not cfg.mobs.smartPull or not cfg.combat.autoTarget or following or cfg.combat.assistName~=''
+            or (runtime.pull.home and not camping)) then clearPull() end
     if not target or target.dead or target.type~='NPC' then
         state.rotationStatus=cfg.rotation.enabled and 'Waiting for target' or 'Off'
     end
     local adds = state.addCount > 0 and (cfg.mobs.manageAdds or state.atLimit)
     if target or adds or not cfg.combat.autoTarget then runtime.scan = nil end
     local auto = cfg.combat.autoTarget and cfg.combat.assistName == ''
+    if following then
+        runtime.scan,runtime.searchStatus=nil,nil
+        if target and target.type~='NPC' and not target.dead and ((adds and auto)
+                or (cfg.combat.assistName~='' and target.name:lower()==cfg.nav.followName:lower())) then target=nil end
+    end
     if target and not target.dead and target.type == 'NPC' then
         local ok, reason = Targets.allowed(state, cfg, mq.TLO.Target)
         -- A hold also covers /assist results and a pull already in transit.
         local established=runtime.facedTargetId==target.id and
             (runtime.attacking or (ranged and runtime.fight and runtime.fight.hp and runtime.fight.id==target.id))
+        if following and target.id==runtime.ownedTargetId and not established and state.addCount==0 then
+            ok,reason=false,'Following '..cfg.nav.followName
+        end
         if ok and state.hold and not established then
             local attacker=state.addCount>0 and
                 (tonumber(mq.TLO.SpawnCount('npc xtarhater id '..target.id)()) or 0)>0
             if not attacker then ok,reason=false,state.hold end
         end
         if not ok then
+            clearPull()
             setAttack(false)
             stopApproach()
             runtime.fight, runtime.orders = nil, nil
@@ -413,6 +482,7 @@ function M.tick(state, cfg)
             -- established fight before picking the next attacker.
             local id, name = Targets.find(state,cfg,true)
             if not id or id ~= target.id then
+                clearPull()
                 stopApproach()
                 runtime.orders, runtime.fight = nil, nil
                 setAttack(false)
@@ -461,6 +531,7 @@ function M.tick(state, cfg)
     end
 
     if target then
+        if pullHome(state,cfg,target,now) then return end
         if camping then Camp.stop() end
         runtime.assistTried, runtime.searchStatus = false, nil
         engageTarget(state, cfg, target, now)
@@ -497,7 +568,7 @@ function M.tick(state, cfg)
     end
 
     if cfg.combat.assistName ~= '' and now >= runtime.nextAssistAt then
-        if runtime.assistTried and cfg.combat.autoTarget then
+        if runtime.assistTried and cfg.combat.autoTarget and not following then
             -- The last /assist produced no target (tank has nothing, or is
             -- dead/away). Fall through and hunt in the radius instead.
             runtime.assistTried = false
@@ -511,6 +582,10 @@ function M.tick(state, cfg)
         end
     end
 
+    if following then
+        state.modules.combat.status='Following '..cfg.nav.followName..' - no new pulls'
+        return
+    end
     local mayHunt = cfg.combat.assistName == '' or not runtime.assistTried
     if mayHunt and cfg.combat.autoTarget and now >= runtime.nextAcquireAt then
         runtime.nextAcquireAt = now + ACQUIRE_INTERVAL
@@ -520,6 +595,9 @@ function M.tick(state, cfg)
             runtime.nextAcquireAt = now
             state.modules.combat.status = ('Checking NPCs %d / %d'):format(pending.index-1, pending.total)
         elseif id then
+            if cfg.mobs.smartPull then
+                runtime.pull={id=id,home=camping and cfg.mobs.bringHome and cfg.camp.point or nil}
+            end
             mq.cmdf('/target id %d', id)
             runtime.ownedTargetId = id
             state.modules.combat.status = 'Targeting ' .. name
@@ -548,6 +626,7 @@ function M.tick(state, cfg)
 end
 
 function M.stop(state)
+    clearPull()
     state.rotationStatus='Idle'
     Camp.stop()
     runtime.orders, runtime.fight = nil, nil

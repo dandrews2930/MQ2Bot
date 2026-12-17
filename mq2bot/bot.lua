@@ -113,6 +113,7 @@ function M.pause(state, reason)
         stopModules(state)
         state.pauseReason = reason or 'Paused by user'
     else
+        Recovery.cancel(state)
         state.pauseReason, state.death, state.deathEvent = nil,nil,false
     end
     state.addLog('info', state.pauseReason or 'Bot resumed.')
@@ -120,6 +121,7 @@ function M.pause(state, reason)
 end
 
 function M.stop(state)
+    Recovery.cancel(state)
     Raid.stopRefill(state)
     Groups.cancel(state)
     state.pauseReason, state.death, state.deathEvent = nil,nil,false
@@ -142,6 +144,7 @@ local function tick(state, cfg)
     local T, now = mq.TLO, mq.gettime()
     local me = T.Me
     if T.EverQuest.GameState() ~= 'INGAME' or (tonumber(me.ID()) or 0) <= 0 or me.Zoning() then
+        if state.death and state.death.alive then Recovery.cancel(state,'Zone changed') end
         if state.engaged or state.groupJob then stopModules(state) end
         state.zoneKey = nil
         return
@@ -163,7 +166,7 @@ local function tick(state, cfg)
         if state.engaged and not state.paused then
             M.pause(state, 'Death detected. Resume manually when ready.')
             state.stats.deaths = state.stats.deaths + 1
-            state.death = {at=now, nextCheck=now, character=me.Name(), server=T.EverQuest.Server()}
+            Recovery.arm(state,cfg,now)
         elseif not state.engaged then
             Groups.cancel(state)
         end
@@ -212,6 +215,7 @@ local function tick(state, cfg)
         state.hold=state.hold or state.buildStatus
     end
 
+    if active.nav then Nav.yieldFollow(state,cfg) end
     for _, module in ipairs(modules) do
         local settings = cfg[module.id]
         local enabled = settings and settings.enabled
@@ -248,6 +252,7 @@ end
 function M.tick(state, cfg)
     local ok, err = pcall(tick, state, cfg)
     if not ok then
+        Recovery.cancel(state)
         if state.engaged and not state.paused then M.pause(state,'Controller error') end
         Groups.cancel(state)
         local message = 'Controller error - ' .. tostring(err)

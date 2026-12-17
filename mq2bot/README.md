@@ -1,4 +1,4 @@
-# MQ2Bot 1.7.1
+# MQ2Bot 1.8.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -42,7 +42,7 @@ When several clients share the same Lua folder, update on one client at a time. 
 1. Put the `mq2bot` directory directly under your MacroQuest `lua` folder. The entry point should be `lua/mq2bot/init.lua`.
 2. Load MQ2Lua. For movement, load MQ2Nav with a zone mesh or use `/plugin MQ2RWarp` for warp mode. Leave other automated looters off while MQ2Bot is looting. DroidLoot is not a dependency.
 3. Run `/lua run mq2bot`. Open **Looting**, turn on **Enable looting module** and leave **Loot NPC corpses** checked.
-4. Set the **Corpse radius**. The default is 100 feet. The Navigation tab's waypoint toggle can stay off.
+4. Set the **Corpse radius**. The default is 100 feet. You can leave Follow mode off.
 5. Choose which items to take and click **Save settings**. Enable Combat separately if you want MQ2Bot to fight. Click **Start** when ready.
 
 For a first run, turn on **Only loot items marked Keep** with an empty list. The bot will inspect nearby corpses and leave their items. Open **Recent drops**, click **Keep** beside the items you want, save, then click **Rescan corpses** to revisit those still present. Opening a corpse can collect coins automatically, depending on your server. Item rules only apply to items.
@@ -102,6 +102,26 @@ For example, put a debuff first with **Once per target**, then a damage spell wi
 
 Rotation spells support offensive, beneficial self and group casts. The rotation keeps the NPC targeted. Use **Buffs** for self-targeting single buffs between fights. An area spell can hit nearby unselected mobs. The editor checks gem identity, readiness, resources and offensive spell range and line of sight. **Last check** shows why an action was skipped. Timers and single-use limits start when a command is requested, even if it fizzles or the server rejects it. Emergency actions take precedence. With verbose logging on, the dashboard records each requested action.
 
+## Smart pulling
+
+Turn on **Combat → Enable smart pulling** with Combat and auto-target enabled. Start with **Check around each NPC** at 40 ft and **Nearby NPC limit** at 0 for singles. A limit of 1 allows pairs. The check counts other targetable NPCs in three dimensions, including ignored NPCs. Proximity estimates risk and cannot predict social aggro.
+
+MQ2Bot skips candidates over the limit and favors fewer neighbors, then distance. **Prefer named mobs** gives eligible named NPCs priority. **Require line of sight** skips hidden candidates. When approaching with MQ2Nav, a reported missing path also rules out the NPC. The script checks again for nearby NPCs on approach. Direct selections, assist results and attackers bypass the crowd check. Normal mob filters, area restrictions and camp limits still apply.
+
+To fight at home, set an active camp and enable **Bring pulls back to camp**. MQ2Bot approaches or uses your configured ranged rotation until the chosen NPC becomes an extended-target attacker. It stops attacking, returns and waits up to 10 seconds for the NPC to get into range before resuming combat. Bot summon and attack orders wait during the pull. Bots already on the field can still act independently. Extra attackers, a failed return, a return taking over 30 seconds or no confirmed aggro within four seconds of starting an attack release the hold.
+
+## Blacklisted areas
+
+Open **Camp** or **Radar**, scroll to **Blacklisted areas**, enter an optional name and set the horizontal radius and height above and below the point. Use **Blacklist here**, **Blacklist target** or select a radar contact and click **Blacklist marker**. The area stays fixed when the contact moves. The table lets you disable, enable or remove entries. Changes trigger a settings save. Each character profile keeps a separate list per zone, shared across instances of that zone.
+
+Red radar rings show enabled boundaries. Combat, loot, follow and camp returns reject destinations inside the area and direct lines that cross it at the marked height. You can leave an area you are already inside. An active camp cannot be covered. These checks do not change the underlying mesh. A curved MQ2Nav route can still enter a marked area, so leave a margin around hazards.
+
+## Follow mode
+
+Target a living player or a bot reported as a player or bot by MQ, then click **Navigation → Follow target**. Alternatively enter the exact name and check **Enable follow**. Set the distance from 5 to 100 feet, save settings and press **Start**. Follow works with Combat off. With Combat on, MQ2Bot can defend, assist and engage manually selected NPCs. It suspends fresh hunts, unanswered-assist fallback pulls and routine camp returns until you turn follow off.
+
+The leader must be in the current zone and within any active camp boundaries. MQ2Bot waits if the leader disappears, dies or moves outside those limits. Disable camp for longer trips. Movement yields to combat, casts, looting and readiness holds. MQ2Nav tracks the leader without changing your target and retries after a stall. With **Use MQ2RWarp** on, you warp directly to the leader's position when the distance exceeds your setting plus three feet. **Pause** or **Stop** cancels movement.
+
 ## Mobs and adds
 
 In **Mobs**, select an NPC, click **Use target**, then choose **Hunt** or **Ignore**. You can also type an exact name. Names are case-insensitive. To restrict pulls to your Hunt entries, enable **Hunt only listed mobs**. An empty list with that option enabled prevents engagement. Click **Save settings** to keep the rules.
@@ -118,7 +138,9 @@ In **Mobs**, select an NPC, click **Use target**, then choose **Hunt** or **Igno
 
 Death during a run pauses hunting, stops MQ2Bot movement and melee, and cancels pending bot orders and roster work. **Settings → Accept incoming resurrection after death** starts enabled. For up to 30 minutes following that death, MQ2Bot checks for recognized English resurrection offers for the same character and server. It can select the resurrection row after accepting an offer. It leaves bind, sacrifice, corpse return without resurrection, and unrelated prompts alone. A custom UI or other language may require a manual click. Use one resurrection handler at a time.
 
-**You stay paused after resurrection.** The script does not return to camp on its own after death. Click **Resume** when ready. If you are in another zone or instance, the saved camp check still applies. **Stop** cancels automatic acceptance. Pausing manually does not arm the resurrection handler.
+**Return to camp after resurrection** is off by default. Enable it under **Camp** or **Settings** before the fight, with automatic acceptance and an active camp. After accepting a recognized resurrection and selecting the resurrection row where required, MQ2Bot waits two seconds after you are alive and starts one return using Nav or Warp. This requires the same character, server, camp, zone and instance. A bind selection does not qualify. Combat, a blocked return, a timeout or **Stop** cancels the trip.
+
+**Hunting stays paused after resurrection**, including at camp. Click **Resume** when ready. **Stop** also cancels automatic acceptance. Pausing manually does not arm the resurrection handler.
 
 ## Camp
 
@@ -142,7 +164,7 @@ Find **Use MQ2RWarp** in **Navigation** and **Use EQEmu bots** in **Combat** or 
 
 When an approach stalls, sight stays blocked or the target's HP fails to drop, MQ2Bot can send one `/warp target` per engagement. It checks the same living NPC and your filters again before moving. An available fallback gets its full delay even with a shorter **No movement** or **No HP progress** timeout. After a warp, MQ2Bot allows three seconds to confirm a clear position close to the NPC before skipping it. Watch **Session** for the reason. On slow fights or long immunity phases, raise the delay or leave the fallback off. Setting **No HP progress** to zero disables the HP skip only.
 
-**Use MQ2RWarp** changes movement for both the combat and looting modules, even if the waypoint module is off. When a target is out of range, the script checks its ID and type, sends `/warp target` once and checks the distance again before attacking or looting. It requires the MQ2RWarp plugin. If the plugin is missing, the script warns you and stays in place. Nearby targets remain usable. Switch this off to use MQ2Nav. Switching modes cancels the script's own active route.
+**Use MQ2RWarp** changes movement for combat, looting, follow and camp returns. When a target is out of range, the script checks its ID and type, sends `/warp target` once and checks the distance again before attacking or looting. It requires the MQ2RWarp plugin. If the plugin is missing, the script warns you and stays in place. Nearby targets remain usable. Switch this off to use MQ2Nav. Switching modes cancels the script's own active route.
 
 **Use EQEmu bots** works with Combat enabled. When the character engages a living NPC in melee or casting range, MQ2Bot waits half a second after a warp or approach to let the server register your position. It sends `/say ^summon all`, waits half a second and sends `/say ^attack` if the same NPC is still engaged and in range. It sends one pair per engagement. Changing targets, pausing, stopping or turning the toggle off cancels the pending attack order. Orders already received by the server are unaffected. The commands follow the [EQEmu bot cheat sheet](https://docs.eqemu.dev/server/bots/bot-cheat-sheet/). Your server must support bots and these aliases.
 
@@ -299,6 +321,7 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot update` | Download changes from GitHub and reload MQ2Bot after installation |
 | `/mq2bot update cancel` | Cancel a download or pending installation |
 | `/mq2bot rescan` | Recheck corpses when safe |
+| `/mq2bot follow Name` | Follow a character while running. Use `target` for the selected player or bot, or `off` to end follow. Save to keep the change. |
 | `/mq2bot buffbook` | Rescan the spellbook for buff choices |
 | `/mq2bot autobuild on` | Select automatic mode, enable the rotation and rescan. Combat and Start remain separate. |
 | `/mq2bot autobuild scan` | Select automatic mode and rescan, leaving Enable rotation unchanged |
@@ -353,7 +376,7 @@ See **Profiles and migration** above for settings locations. Importing a v0.2 sh
 | `loot_items.lua` | Slot inspection, inventory checks, confirmations and transfer verification |
 | `loot_rules.lua` | Keep and Ignore decisions and recent drop history |
 
-The waypoint travel module remains unfinished. Check your server's automation rules before use.
+Check your server's automation rules before use.
 
 ## References
 

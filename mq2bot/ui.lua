@@ -143,7 +143,8 @@ local function huntRadius(label, value, minimum)
 end
 
 local function drawCombatTab(state, cfg)
-    imgui.TextWrapped('Combat approaches the selected NPC and faces it. With auto-target enabled, an unanswered assist falls back to a nearby eligible NPC.')
+    imgui.TextWrapped(Nav.following(cfg) and 'Following a leader. Combat uses manual targets, assist and defense only.'
+        or 'Combat approaches the selected NPC and faces it. With auto-target enabled, an unanswered assist falls back to a nearby eligible NPC.')
     imgui.Spacing()
 
     cfg.combat.enabled = imgui.Checkbox('Enable combat module', cfg.combat.enabled)
@@ -163,6 +164,20 @@ local function drawCombatTab(state, cfg)
 
     imgui.Spacing()
     imgui.TextWrapped('EQEmu bots receive ^summon all in engagement range, with a half-second wait after travel. The bot sends ^attack half a second later for the same living NPC.')
+    local f=cfg.mobs
+    imgui.SeparatorText('Smart pulling')
+    f.smartPull=imgui.Checkbox('Enable smart pulling',f.smartPull==true)
+    if f.smartPull then
+        f.pullRadius=math.max(5,math.min(250,(imgui.SliderInt('Check around each NPC',f.pullRadius or 40,5,250,'%d ft'))))
+        f.pullNeighbors=math.max(0,math.min(20,(imgui.SliderInt('Nearby NPC limit',f.pullNeighbors or 0,0,20))))
+        f.pullSight=imgui.Checkbox('Require line of sight',f.pullSight==true)
+        f.bringHome=imgui.Checkbox('Bring pulls back to camp',f.bringHome==true)
+        imgui.TextWrapped('Auto-target favors isolated NPCs. Zero allows singles only. Ignored neighbors count too. Manual targets and attackers bypass this check.')
+        if f.bringHome then
+            imgui.TextWrapped(cfg.camp.enabled and 'Once the NPC attacks, return to camp and wait for it before ordering bots. Extra attackers end the pull.'
+                or 'Set and enable a camp to bring pulls home.')
+        end
+    end
     imgui.Separator()
     imgui.Text('Module status: %s', state.modules.combat.status)
 end
@@ -199,9 +214,18 @@ local function drawCampTab(state, cfg)
         imgui.TextWrapped('Assisting %s. Clear the assist name under Combat to hunt automatically.', cfg.combat.assistName)
     end
     imgui.SeparatorText('Return after combat')
-    imgui.TextWrapped('After fighting and looting, %s returns you to camp. You wait there for in-range respawns.', cfg.nav.useWarp and 'MQ2RWarp' or 'MQ2Nav')
+    if Nav.following(cfg) then
+        imgui.TextWrapped('Following your leader inside camp limits. Disable follow for normal camp returns.')
+    else
+        imgui.TextWrapped('After fighting and looting, %s returns you to camp. You wait there for in-range respawns.', cfg.nav.useWarp and 'MQ2RWarp' or 'MQ2Nav')
+    end
+    cfg.recovery.returnCamp=imgui.Checkbox('Return to camp after resurrection',cfg.recovery.returnCamp)
+    if cfg.recovery.returnCamp then
+        imgui.TextWrapped('Requires Accept incoming resurrection in Settings. Hunting stays paused at camp.')
+    end
     imgui.TextWrapped('Status - %s', state.modules.combat.status)
     Panels.camps(state,cfg)
+    Panels.areas(state,cfg)
     if imgui.Button('Save settings') then state.uiCommand, editor.notice = 'save', nil end
     if state.saveNotice then imgui.TextWrapped('%s', state.saveNotice) end
 end
@@ -210,7 +234,7 @@ local function drawNavTab(state, cfg)
     local ready, reason = Nav.ready(cfg.nav.useWarp)
     imgui.Text('Combat and loot movement - %s', cfg.nav.useWarp and 'MQ2RWarp' or 'MQ2Nav')
     if not ready then imgui.TextWrapped('%s', reason) end
-    imgui.TextWrapped('Movement works with the waypoint module off. MQ2Nav needs a zone mesh. MQ2RWarp uses /warp target and checks arrival before combat or looting.')
+    imgui.TextWrapped('MQ2Nav needs a zone mesh. MQ2RWarp checks arrival before combat or looting.')
     imgui.Spacing()
 
     cfg.nav.stuckTimeout = imgui.SliderInt('Nav stuck timeout', cfg.nav.stuckTimeout, 1, 30, '%d s')
@@ -226,10 +250,15 @@ local function drawNavTab(state, cfg)
             imgui.TextColored(1, 0.8, 0.35, 1, 'Fallback unavailable - load MQ2RWarp.')
         end
     end
-    imgui.SeparatorText('Waypoints (not implemented)')
-    cfg.nav.enabled = imgui.Checkbox('Enable waypoint module', cfg.nav.enabled)
-    cfg.nav.waypointFile = imgui.InputText('Waypoint file', cfg.nav.waypointFile)
-    cfg.nav.followDistance = imgui.SliderInt('Follow distance', cfg.nav.followDistance, 5, 100, '%d ft')
+    imgui.SeparatorText('Follow mode')
+    cfg.nav.followName=imgui.InputText('Leader name',cfg.nav.followName or '')
+    if imgui.Button('Follow target') then state.uiCommand='followtarget' end
+    imgui.SameLine()
+    cfg.nav.enabled=imgui.Checkbox('Enable follow',cfg.nav.enabled)
+    cfg.nav.followDistance=math.max(5,math.min(100,(imgui.SliderInt('Follow distance',cfg.nav.followDistance,5,100,'%d ft'))))
+    imgui.TextWrapped('Press Start to follow a player or bot in this zone. Following suspends new hunts and routine camp returns. Camp boundaries still apply. Combat and loot take priority.')
+    if cfg.nav.useWarp then imgui.TextWrapped('Warp moves directly to the leader once beyond follow distance.') end
+    if cfg.nav.enabled and cfg.nav.followName=='' then imgui.TextWrapped('Choose a leader. New pulls are on hold.') end
 
     imgui.Separator()
     imgui.Text('Module status: %s', state.modules.nav.status)
@@ -405,8 +434,9 @@ local function drawSettingsTab(state, cfg)
     imgui.TextWrapped('%s',label or 'Waiting for character')
     imgui.TextWrapped('Save settings writes this character and class on this server. Save changes before switching characters.')
     imgui.SeparatorText('Death and inventory')
-    imgui.TextWrapped('Death pauses hunting until you resume manually. Resurrection never starts a camp return.')
+    imgui.TextWrapped('Death pauses hunting until you resume manually. Return requires an accepted resurrection and the same active camp and instance.')
     cfg.recovery.acceptRez = imgui.Checkbox('Accept incoming resurrection after death',cfg.recovery.acceptRez)
+    cfg.recovery.returnCamp=imgui.Checkbox('Return to camp after resurrection',cfg.recovery.returnCamp)
     cfg.loot.pauseLow = imgui.Checkbox('Pause when free slots reach the reserve',cfg.loot.pauseLow)
     cfg.loot.reserve = imgui.SliderInt('Reserve slots',cfg.loot.reserve,0,30,'%d')
     imgui.TextWrapped('Zero pauses on full bags. The bot finishes combat and any pending transfer before pausing.')

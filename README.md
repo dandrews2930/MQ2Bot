@@ -1,6 +1,13 @@
-# MQ2Bot 1.7.1
+# MQ2Bot 1.8.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 1.8.0** · All four features are opt-in. [See the hunting guide](mq2bot/README.md#smart-pulling).
+
+- **Combat → Smart pulling** favors isolated NPCs. Bring a single attacker back to camp before sending bots in.
+- **Camp or Radar → Blacklisted areas** marks places to skip by zone. The check covers destinations and direct crossings. MQ2Nav can still curve through a marked area.
+- **Navigation → Follow mode** tracks a player or bot and suspends fresh pulls. Try `/mq2bot follow target` while running.
+- **Camp → Return to camp after resurrection** brings you back to the same camp and leaves hunting paused.
 
 **Post-combat raid recovery** works after manual boss fights even with hunting idle. As raid leader, save a plan and enable **Bots → Raid → Plan → Refill saved raid**. MQ2Bot respawns your missing bots by name while the raid stays locked. Invitations for bots that lost their seats wait for an unlocked raid with space. [Raid refill details](mq2bot/README.md#raid-and-gear).
 

@@ -41,6 +41,7 @@ end
 local function apply(cfg,settings)
     local saved,rules=cfg.camp.saved,cfg.loot.rules
     for _,key in ipairs(keys) do cfg[key]=clone(settings[key]) end
+    if cfg.nav.followName==nil then cfg.nav.enabled,cfg.nav.followName=false,'' end
     cfg.camp.saved,cfg.loot.rules=saved,rules
     local p=cfg.camp.point
     if not p or p.zone~=tonumber(mq.TLO.Zone.ID()) or p.instance~=tonumber(mq.TLO.Me.Instance()) then

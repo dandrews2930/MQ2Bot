@@ -1,6 +1,8 @@
 local mq = require('mq')
 local Camp = require('camp')
 local Rules = require('loot_rules')
+local Areas = require('areas')
+local Nav = require('nav')
 local T = mq.TLO
 local M = {}
 
@@ -10,6 +12,8 @@ function M.allowed(state, cfg, spawn)
         return false, 'Unavailable target'
     end
     if not Camp.contains(cfg, spawn) then return false, 'Outside camp' end
+    local blocked=Areas.destination(cfg,spawn)
+    if blocked then return false,blocked end
     local f = cfg.mobs
     local name = spawn.CleanName() or ''
     local skip = state.blocked[id]
@@ -36,6 +40,30 @@ end
 -- spawn between ticks. Attacker searches stay immediate and independent.
 local SCAN_BATCH = 40
 
+-- Count all nearby targetable NPCs, including ones ignored for hunting.
+-- MQ's spawn search takes X Y Z after loc and treats zero Z as player Z.
+function M.pullScore(cfg,spawn,path)
+    local f=cfg.mobs
+    if f.pullSight and spawn.LineOfSight()~=true then return nil,'No line of sight' end
+    local p=Areas.point(spawn)
+    if not p then return nil,'Waiting for NPC position' end
+    local radius=math.max(5,math.min(250,f.pullRadius or 40))
+    local filter=('npc targetable loc %.2f %.2f %.2f radius %d'):format(p.x,p.y,
+        math.abs(p.z)<.01 and .01 or p.z,radius)
+    local count=tonumber(T.SpawnCount(filter)())
+    if not count or count<1 then return nil,'Cannot verify nearby NPCs' end
+    if count-1>(f.pullNeighbors or 0) then return nil,'Nearby NPCs exceed pull limit' end
+    local ranged=cfg.rotation.enabled and cfg.rotation.ranged
+    local range=ranged and cfg.rotation.range or Nav.meleeRange(cfg,tonumber(spawn.MaxRangeTo()))
+    if path and not cfg.nav.useWarp and ((tonumber(spawn.Distance3D()) or math.huge)>range
+            or spawn.LineOfSight()==false) then
+        if not Nav.ready(false) then return nil,'Navigation unavailable' end
+        local ok,exists=pcall(function() return T.Navigation.PathExists('id '..spawn.ID())() end)
+        if ok and exists==false then return nil,'No navigation path' end
+    end
+    return count-1
+end
+
 function M.find(state, cfg, adds, scan)
     local search
     if cfg.camp.enabled then
@@ -46,11 +74,13 @@ function M.find(state, cfg, adds, scan)
         search = ('npc radius %d zradius %d targetable'):format(cfg.combat.targetRadius, cfg.combat.targetZRadius)
     end
     if not search then return end
-    if not scan or scan.search ~= search or mq.gettime() - scan.at > 1000 then
-        scan = {search=search, total=tonumber(T.SpawnCount(search)()) or 0, index=1}
+    local smart=not adds and cfg.mobs.smartPull==true
+    if not scan or scan.search ~= search or scan.smart~=smart or mq.gettime() - scan.at > 1000 then
+        scan = {search=search, total=tonumber(T.SpawnCount(search)()) or 0, index=1,smart=smart}
     end
     M.lastScan = scan
     local last = adds and scan.total or math.min(scan.total, scan.index + SCAN_BATCH - 1)
+    local probes=0
     for i=scan.index,last do
         local id = tonumber(T.NearestSpawn(i .. ',' .. search).ID()) or 0
         if id <= 0 then
@@ -61,7 +91,19 @@ function M.find(state, cfg, adds, scan)
         local spawn = T.Spawn(id)
         local okSpawn, why = M.allowed(state, cfg, spawn)
         if not okSpawn and not scan.reason then scan.reason = why end
-        if okSpawn then
+        if okSpawn and smart then
+            local score,reason=M.pullScore(cfg,spawn,true)
+            probes=probes+1
+            if score then
+                local named=cfg.mobs.preferNamed and spawn.Named()
+                if score==0 and (named or not cfg.mobs.preferNamed) then
+                    return id,spawn.CleanName() or 'unknown'
+                end
+                local rank=score+(cfg.mobs.preferNamed and not named and 100 or 0)
+                if not scan.rank or rank<scan.rank then scan.first,scan.rank=id,rank end
+            else scan.reason=reason end
+            if probes>=6 then last=i break end
+        elseif okSpawn then
             if adds or not cfg.mobs.preferNamed or spawn.Named() then
                 return id, spawn.CleanName() or 'unknown'
             end
@@ -75,7 +117,7 @@ function M.find(state, cfg, adds, scan)
     if scan.first then
         -- The nearest ordinary candidate can move or die during a named search.
         local spawn = T.Spawn(scan.first)
-        if M.allowed(state, cfg, spawn) and (cfg.camp.enabled or
+        if M.allowed(state, cfg, spawn) and (not smart or M.pullScore(cfg,spawn,true)) and (cfg.camp.enabled or
                 ((tonumber(spawn.Distance3D()) or math.huge) <= cfg.combat.targetRadius
                 and (tonumber(T.SpawnCount(search .. ' id ' .. scan.first)()) or 0) > 0)) then
             return scan.first, spawn.CleanName() or 'unknown'
