@@ -1,4 +1,4 @@
-# MQ2Bot 1.9.0
+# MQ2Bot 1.10.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -15,6 +15,22 @@ The new **Overview** displays your zone, camp radius, active time, vitals, targe
 - **HUD** opens a separate movable window with controls for the current character. Closing either window leaves the controller running. The sidebar automatically narrows when space is limited. Hover over an icon to see its name.
 
 The artwork is drawn in ImGui. The update includes everything it needs. Older clients without the drawing API can still use the classic interface.
+
+## Window size and opacity
+
+Open **Settings → Appearance** in Moonlit Keep or Classic. **Window scale** changes the main window, fonts, buttons and layout together. Try **75%** or choose 65–125% and release the slider to apply it. You can still drag a corner to resize. **100%** restores normal scale.
+
+**Window opacity** controls the whole window. Enable **Fade when mouse leaves** to dim it after a short delay. Set **Background opacity** lower than your normal opacity. Hover over the main window to restore it. The HUD, DPS meter and bot orders bar keep their own size and visibility.
+
+Click **Save settings** to remember your choices for this profile. **Reset size and opacity** returns the current layout to its default dimensions, 100% scale, full opacity and no fade.
+
+## Raid Timers
+
+Open **Raid Timers** or run `/mq2bot timers`. This read-only view of [Deletar's raid timers](https://deletar.duckdns.org/raid-timers.html) works while idle, paused or hunting. It never starts a route or selects a target. Only the open tab requests the public catalog and status feeds. Status refreshes about every 20 seconds. Your character, filters and watchlist stay local.
+
+- Search by boss, zone name, short name, expansion or NPC ID. Use **All NPCs** to include other entries in the catalog. Star a row or click **Watch** in Classic to save your current settings and pin the entry under **Watching** for this profile.
+- **Up now** means the last fresh server check saw the boss alive. **Timers** shows countdowns and local times. **Next roll** may produce a placeholder. **Due now** means the time has passed and a spawn still needs confirmation.
+- **Asleep** means the zone is inactive. **Other** includes events, instances, locked content and unconfirmed data. After 75 seconds without fresh status, live sightings switch to **Unknown**. The tab retries temporary errors automatically.
 
 ## Camp radar
 
@@ -361,6 +377,7 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 | `/mq2bot bots` | Open the bot editor |
 | `/mq2bot gear` | Open raid gear scans, comparisons and handoffs |
 | `/mq2bot farm` | Open the Boss Farm planner. Enable the mode and use Start route to run it. |
+| `/mq2bot timers` | Check Deletar raid spawns and countdowns, even with Boss Farm disabled. |
 | `/mq2bot bar` | Toggle the compact bot hotbar |
 | `/mq2bot key 1` | Send the first saved hotkey to its stored recipient |
 | `/mq2bot hotkeys` | Create or edit heal presets and custom bot commands |

@@ -27,6 +27,7 @@ local Records = require('records')
 local Notify = require('notifications')
 local Zones = require('zone_profiles')
 local Watch = require('spawn_watch')
+local Timers = require('raid_timers')
 
 local cfg = Config.load()
 local function initialize()
@@ -76,7 +77,9 @@ local function handleCommand(...)
     if sub=='start' or sub=='pause' or sub=='stop' or sub=='reload' or sub=='update' then
         Gear.cancel(State)
     end
-    if sub=='farm' then
+    if sub=='timers' then
+        UI.openTimers(State,cfg)
+    elseif sub=='farm' then
         UI.openFarm(State,cfg)
     elseif sub=='farmstart' then
         local ok,reason=Farm.start(State,cfg)
@@ -179,7 +182,7 @@ local function handleCommand(...)
     elseif sub == '' then
         State.uiOpen = not State.uiOpen
     else
-        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|follow|farm|rescan|hud|bar|bots|gear|key|hotkeys|radar|dps|alerts|discord|history|zones|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
+        State.addLog('warn', 'Use /mq2bot [start|pause|stop|save|reload|update|camp|clearcamp|follow|farm|timers|rescan|hud|bar|bots|gear|key|hotkeys|radar|dps|alerts|discord|history|zones|classic|moonlit|bags|buffbook|autobuild|resetstats|export].')
     end
 end
 
@@ -260,6 +263,7 @@ while not State.terminate do
     Raid.tick(State,cfg)
     Radar.tick(State,cfg)
     local now=mq.gettime()
+    service('Raid timers',Timers.tick,now)
     service('Meter',Meter.tick,now)
     service('Spawn watch',Watch.tick,now)
     service('Notifications',Notify.tick,now)
@@ -268,3 +272,4 @@ while not State.terminate do
 end
 Records.finish(State)
 Notify.stop(State)
+Timers.stop(State)

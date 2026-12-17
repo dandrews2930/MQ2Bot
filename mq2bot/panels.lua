@@ -1,6 +1,7 @@
 -- Configuration and read-only views. Game actions are queued to the controller.
 local mq = require('mq')
-local I = require('ImGui')
+local I = require('window_ui')
+local ImVec2=I.vector
 local T = mq.TLO
 local Rules = require('loot_rules')
 local Groups = require('roster')

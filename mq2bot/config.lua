@@ -100,6 +100,7 @@ function M.defaults()
         },
         ui = {
             openOnStart = true,
+            scale = 100, opacity = 100, fade = false, idleOpacity = 65,
             hud = false,
             classic = false,
             theme = 'Midnight Gold',
@@ -109,6 +110,7 @@ function M.defaults()
             focus = 'Auto',
         },
         radar = {seconds={}, trail=true, learn=true},
+        raidTimers = {watch={}},
         monitor = {dps=true, gap=8, compact=false, named=false, sound=true, radius=1000,
             discord=false, death=true, full=true, drops=true, namedDiscord=false, rare={}},
         zones = {enabled=false, pause=true, saved={}},

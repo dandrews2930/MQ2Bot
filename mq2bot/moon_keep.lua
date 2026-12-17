@@ -1,7 +1,8 @@
 -- Moonlit Keep. Build the static geometry only when the banner moves,
 -- resizes or changes palette. All cached points are owned ImVec2 values.
 local D=require('moon_skin')
-local I=require('ImGui')
+local I=require('window_ui')
+local ImVec2=I.vector
 local M={}
 local cache={}
 local function build(x0,y0,w,h,sky)
@@ -24,7 +25,7 @@ local function build(x0,y0,w,h,sky)
         add('AddTriangleFilled',point(x,y),point(u,v),point(p,q),color(c,a))
     end
     local function disc(x,y,r,c,a,n)
-        add('AddCircleFilled',point(x,y),r,color(c,a),n or 32)
+        add('AddCircleFilled',point(x,y),r*I.scale,color(c,a),n or 32)
     end
     local function mist(x,y,r,t,a)
         local c,z=color(0xabdef0,a),color(0xabdef0,0)
@@ -125,10 +126,11 @@ local function build(x0,y0,w,h,sky)
     grad(0,0,w*.68,h,dark,clear,clear,dark)
     grad(0,0,w*.6,h,color(0x070f19,195),clear,clear,color(0x070f19,195))
     grad(0,h*.5,w,h*.5,clear,clear,color(0x070f19,150),color(0x070f19,150))
-    return {x=x0,y=y0,w=w,h=h,sky=sky,cmds=cmds}
+    return {x=x0,y=y0,w=w,h=h,sky=sky,cmds=cmds,scale=I.scale,alpha=I.alpha}
 end
 function M.draw(x,y,w,h)
-    if cache.x~=x or cache.y~=y or cache.w~=w or cache.h~=h or cache.sky~=D.sky then
+    if cache.x~=x or cache.y~=y or cache.w~=w or cache.h~=h or cache.sky~=D.sky
+            or cache.scale~=I.scale or cache.alpha~=I.alpha then
         cache=build(x,y,w,h,D.sky)
     end
     I.PushClipRect(x,y,x+w,y+h,true)

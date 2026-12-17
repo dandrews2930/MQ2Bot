@@ -1,6 +1,7 @@
 -- Immediate-mode drawing helpers. Coordinates are in screen pixels. No fonts,
 -- textures or globals shared with other MacroQuest scripts are modified.
-local I=require('ImGui')
+local I=require('window_ui')
+local ImVec2=I.vector
 local D={names={'Midnight Gold','Arcane Purple','Emerald','Bloodstone'}}
 local palettes={
     ['Midnight Gold']={gold=0xeec784,rim=0x806b48,sel=0x292e31,sky={0x101c39,0x306080,0x86adb3,0x263e56}},
@@ -24,7 +25,7 @@ function D.color(rgb,alpha)
         c=rgb%256*65536+floor(rgb/256)%256*256+floor(rgb/65536)
         colors[rgb]=c
     end
-    return c+floor(alpha or 255)*16777216
+    return c+floor((alpha or 255)*I.alpha+.5)*16777216
 end
 local col=D.color
 function D.choose(ui)
@@ -73,16 +74,16 @@ function D.canvas()
     return x,y,floor(w),floor(h)
 end
 function D.box(x,y,w,h,c,r,a)
-    if w>0 and h>0 then D.dl:AddRectFilled(ImVec2(x,y),ImVec2(x+w,y+h),col(c,a),r or 0) end
+    if w>0 and h>0 then D.dl:AddRectFilled(ImVec2(x,y),ImVec2(x+w,y+h),col(c,a),(r or 0)*I.scale) end
 end
 function D.border(x,y,w,h,c,r,a)
-    D.dl:AddRect(ImVec2(x,y),ImVec2(x+w,y+h),col(c,a),r or 0)
+    D.dl:AddRect(ImVec2(x,y),ImVec2(x+w,y+h),col(c,a),(r or 0)*I.scale)
 end
 function D.lineTo(x,y,u,v,c,t,a)
-    D.dl:AddLine(ImVec2(x,y),ImVec2(u,v),col(c,a),t or 1)
+    D.dl:AddLine(ImVec2(x,y),ImVec2(u,v),col(c,a),max(1,(t or 1)*I.scale))
 end
 function D.dot(x,y,r,c,a)
-    D.dl:AddCircleFilled(ImVec2(x,y),r,col(c,a),12)
+    D.dl:AddCircleFilled(ImVec2(x,y),r*I.scale,col(c,a),12)
 end
 function D.diamond(x,y,r,c)
     D.dl:AddQuadFilled(ImVec2(x,y-r),ImVec2(x+r,y),ImVec2(x,y+r),ImVec2(x-r,y),col(c))
@@ -117,7 +118,7 @@ function D.text(x,y,s,c,size,w,align)
         if align=='right' then x=x+w-n elseif align=='center' then x=x+(w-n)/2 end
     end
     size=fontPixels(size)
-    D.dl:AddText(D.font,size,ImVec2(floor(x),floor(y-size/2)),col(c or D.ink),s)
+    D.dl:AddText(D.font,size*I.scale,ImVec2(floor(x),floor(y-size/2)),col(c or D.ink),s)
 end
 function D.hit(id,x,y,w,h,tip)
     I.SetCursorScreenPos(x,y)
@@ -166,6 +167,7 @@ local paths={
 }
 paths.Resume,paths.Skill,paths.Item=paths.Start,paths.shield,paths.gem
 function D.icon(key,x,y,size,c)
+    if key=='Raid Timers' then key='clock' end
     local s=size/16
     local l,t=x-size/2,y-size/2
     for _,points in ipairs(paths[key] or paths.gem) do
@@ -175,7 +177,7 @@ function D.icon(key,x,y,size,c)
         end
     end
     local function ring(a,b,r)
-        D.dl:AddCircle(ImVec2(l+s*a,t+s*b),s*r,col(c),18,1.2)
+        D.dl:AddCircle(ImVec2(l+s*a,t+s*b),s*r*I.scale,col(c),18,1.2)
     end
     if key=='Mobs' then ring(8,8,5.5) D.dot(x,y,1.3,c)
     elseif key=='Radar' then ring(8,8,7) ring(8,8,3.8) D.dot(x-2,y+4,1.4,c)

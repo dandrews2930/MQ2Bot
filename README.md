@@ -1,6 +1,10 @@
-# MQ2Bot 1.9.0
+# MQ2Bot 1.10.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 1.10.0** · [Raid Timers](mq2bot/README.md#raid-timers) shows Deletar's live boss sightings, respawn countdowns, local times and sleeping zones. Run `/mq2bot timers` to search or star bosses for your watchlist. It works with Boss Farm off and only checks the public feeds while the tab is open.
+
+**Short on screen space?** Open [Settings → Appearance](mq2bot/README.md#window-size-and-opacity) to scale the main window and controls together, set opacity or enable fade when the mouse leaves. Try **75%** and click **Save settings**.
 
 **New in 1.9.0** · [Boss Farm](mq2bot/README.md#boss-farm) has its own tab. Plan an ordered route, choose bosses in each zone, skip zones with players outside the raid and return through Nexus. Optional auto-equip checks your own live raid bots for compatible empty slots and verifies each give. Unmatched equipment stays in your bags. Use `/mq2bot farm` to configure it. The mode starts disabled and requires **Start route**.
 

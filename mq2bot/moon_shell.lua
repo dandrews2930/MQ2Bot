@@ -1,5 +1,6 @@
 -- Moonlit Keep window shell. The same controller and editors serve both layouts.
-local I=require('ImGui')
+local I=require('window_ui')
+local ImVec2=I.vector
 local D=require('moon_skin')
 local View=require('moon_view')
 local Update=require('update')
@@ -8,7 +9,7 @@ local page='Overview'
 local pages={
     {'Overview'}, {'Combat','Battle'}, {'Rotation'}, {'Readiness'}, {'Mobs'},
     {'Camp','World'}, {'Radar'}, {'Navigation'}, {'Looting'}, {'Inventory'},
-    {'Bots','Party'}, {'Boss Farm'}, {'Buffs'}, {'Session','System'}, {'Settings'},
+    {'Bots','Party'}, {'Raid Timers'}, {'Boss Farm'}, {'Buffs'}, {'Session','System'}, {'Settings'},
 }
 function M.reset()
     page='Overview'
@@ -16,6 +17,7 @@ function M.reset()
 end
 function M.bots() page='Bots' end
 function M.farm() page='Boss Farm' end
+function M.timers() page='Raid Timers' end
 function M.session() page='Session' end
 function M.openRadar(state,cfg)
     if not M.supported() then
@@ -30,6 +32,7 @@ function M.supported()
 end
 function M.appearance(ui)
     I.SeparatorText('Appearance')
+    I.controls(ui)
     if not M.supported() then
         I.TextWrapped('Using Classic. Moonlit Keep needs the ImGui drawing API.')
         return
@@ -109,7 +112,8 @@ local function header(state,cfg)
     D.finish(x,y,w,56)
 end
 local function sidebar(cfg,narrow)
-    local x,y,w=D.canvas()
+    local x,y,w,h=D.canvas()
+    local row=math.max(27,math.min(32,math.floor((h-156)/#pages)))
     local top=y+12
     for _,entry in ipairs(pages) do
         local label,section=entry[1],entry[2]
@@ -122,17 +126,17 @@ local function sidebar(cfg,narrow)
             D.lineTo(cut,top+15,x+w-15,top+15,D.line)
             top=top+26
         end
-        local click,over=D.hit('nav_'..label,x+8,top,w-16,32,narrow and label or nil)
+        local click,over=D.hit('nav_'..label,x+8,top,w-16,row,narrow and label or nil)
         if click then page=label end
         local on=page==label
-        if on or over then D.box(x+8,top,w-16,32,on and D.sel or D.hover,4) end
-        if on then D.box(x+8,top+1,2,30,D.gold,1) end
-        D.icon(label,narrow and x+w/2 or x+27,top+16,15,on and D.gold or D.muted)
+        if on or over then D.box(x+8,top,w-16,row,on and D.sel or D.hover,4) end
+        if on then D.box(x+8,top+1,2,row-2,D.gold,1) end
+        D.icon(label,narrow and x+w/2 or x+27,top+row/2,15,on and D.gold or D.muted)
         if not narrow then
-            D.text(x+45,top+16,label,on and D.gold or D.ink,14,w-64)
-            if on then D.diamond(x+w-20,top+16,3.4,D.gold) end
+            D.text(x+45,top+row/2,label,on and D.gold or D.ink,14,w-64)
+            if on then D.diamond(x+w-20,top+row/2,3.4,D.gold) end
         end
-        top=top+32
+        top=top+row
     end
     if D.hit('collapse',x+8,top+3,w-16,30,narrow and 'Expand sidebar' or 'Collapse sidebar') then
         cfg.ui.collapsed=not cfg.ui.collapsed
@@ -221,11 +225,11 @@ function M.draw(state,cfg,panels,filter)
         cfg.ui.hud=open
     end
     if state.uiOpen then
-        I.SetNextWindowSize(ImVec2(1000,746),ImGuiCond.FirstUseEver)
-        I.SetNextWindowSizeConstraints(ImVec2(760,400),ImVec2(4096,4096))
+        I.prepare(cfg.ui,false)
         local open,visible=I.Begin('MQ2Bot   /   Moonlit Keep   v'..Update.version..'###MQ2BotV1',true,ImGuiWindowFlags.NoScrollbar)
+        I.enter(visible)
         if visible then main(state,cfg,panels,filter) end
-        I.End()
+        I.leave()
         state.uiOpen=open
     end
     D.pop(count)

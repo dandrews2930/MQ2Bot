@@ -1,5 +1,5 @@
 -- Paged gear views render cached snapshots only. Controller owns every command.
-local I=require('ImGui')
+local I=require('window_ui')
 local mq=require('mq')
 local D=require('moon_skin')
 local Keys=require('bot_keys')

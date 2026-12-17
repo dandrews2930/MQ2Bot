@@ -3,7 +3,8 @@
 -- calls mq.delay or runs automation work inside the render callback.
 
 local mq = require('mq')
-local imgui = require('ImGui')
+local imgui = require('window_ui')
+local ImVec2=imgui.vector
 
 local Config = require('config')
 local Nav = require('nav')
@@ -15,11 +16,16 @@ local Moon = require('moon_shell')
 local RadarPanel = require('moon_radar')
 local Desk = require('bot_desk')
 local FarmView=require('boss_view')
+local TimerView=require('timer_view')
 local Monitor = require('monitor_view')
 
 local M = {}
 M.openRadar=Moon.openRadar
 M.openBots=Desk.open
+function M.openTimers(s,cfg)
+    s.uiOpen=true
+    if cfg.ui.classic or not Moon.supported() then s.selectTimers=true else Moon.timers() end
+end
 function M.openFarm(s,cfg)
     s.uiOpen=true
     if Moon.supported() then cfg.ui.classic=false Moon.farm() end
@@ -36,6 +42,7 @@ local MODULES = {
 }
 
 function M.reset()
+    imgui.reset()
     editor={ name='', search='', recent=false }
     Panels.reset()
     Moon.reset()
@@ -516,6 +523,7 @@ local function openDrop(name)
 end
 
 local sections={
+    ['Raid Timers']=TimerView.draw,
     ['Boss Farm']=FarmView.draw,
     Radar=RadarPanel.draw,
     Combat=drawCombatTab, Rotation=Panels.rotation, Readiness=Panels.readiness, Mobs=Panels.mobs,
@@ -529,6 +537,7 @@ local sections={
 }
 
 function M.draw(state, cfg)
+    if state.timers then state.timers.seen=nil end
     Monitor.float(state,cfg)
     if cfg.botKeys.open and Moon.supported() then Desk.bar(state,cfg) end
     if not cfg.ui.classic and Moon.supported() then
@@ -539,8 +548,9 @@ function M.draw(state, cfg)
         return
     end
 
-    imgui.SetNextWindowSize(ImVec2(720, 720), ImGuiCond.FirstUseEver)
+    imgui.prepare(cfg.ui,true)
     local open, visible = imgui.Begin('MQ2 Bot', state.uiOpen)
+    imgui.enter(visible)
     if not open then
         state.uiOpen = false
     end
@@ -590,6 +600,12 @@ function M.draw(state, cfg)
                 Panels.inventory(state,cfg)
                 imgui.EndTabItem()
             end
+            local flags=state.selectTimers and ImGuiTabItemFlags and ImGuiTabItemFlags.SetSelected or 0
+            state.selectTimers=nil
+            if imgui.BeginTabItem('Raid Timers',nil,flags) then
+                TimerView.draw(state,cfg)
+                imgui.EndTabItem()
+            end
             if imgui.BeginTabItem('Boss Farm') then
                 FarmView.draw(state,cfg)
                 imgui.EndTabItem()
@@ -614,7 +630,7 @@ function M.draw(state, cfg)
         end
     end
 
-    imgui.End()
+    imgui.leave()
 end
 
 return M

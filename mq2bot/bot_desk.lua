@@ -1,6 +1,6 @@
 -- Compact, movable bot hotbar and the full Bots editor.
 local mq=require('mq')
-local I=require('ImGui')
+local I=require('window_ui')
 local D=require('moon_skin')
 local Moon=require('moon_shell')
 local Panels=require('panels')

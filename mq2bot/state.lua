@@ -6,6 +6,8 @@ local M = {}
 local MAX_LOG = 100
 
 function M.init(cfg)
+    if M.timers then require('raid_timers').stop(M) end
+    M.timers,M.selectTimers=nil,nil
     M.farm,M.farmReport,M.farmNote,M.farmList=nil,nil,nil,nil
     require('dps').reset(M)
     require('records').reset(M)

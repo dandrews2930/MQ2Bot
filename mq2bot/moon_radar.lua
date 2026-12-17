@@ -1,6 +1,7 @@
 -- North-up camp view. Selecting a map marker never changes the EQ target.
 local mq=require('mq')
-local I=require('ImGui')
+local I=require('window_ui')
+local ImVec2=I.vector
 local D=require('moon_skin')
 local Radar=require('radar')
 local Areas=require('areas')
@@ -16,7 +17,7 @@ end
 M.reset()
 
 local function ring(x,y,r,c,a,t,n)
-    D.dl:AddCircle(ImVec2(x,y),r,D.color(c,a),n or 64,t or 1)
+    D.dl:AddCircle(ImVec2(x,y),r*I.scale,D.color(c,a),n or 64,math.max(1,(t or 1)*I.scale))
 end
 local function triangle(x,y,u,v,b,d,c,a)
     D.dl:AddTriangleFilled(ImVec2(x,y),ImVec2(u,v),ImVec2(b,d),D.color(c,a))
@@ -90,7 +91,7 @@ local function dial(x,y,radius,limit,cfg)
             D.lineTo(x-b,y+a*s,x+b,y+a*s,color,1,15)
         end
     end
-    D.dl:AddCircleFilled(ImVec2(x,y),limit,D.color(color,15),80)
+    D.dl:AddCircleFilled(ImVec2(x,y),limit*I.scale,D.color(color,15),80)
     for i=1,3 do ring(x,y,limit*i/4,color,66) end
     ring(x,y,limit,color,193,1.3,96)
     ring(x,y,radius,color,60,1,96)

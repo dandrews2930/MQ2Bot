@@ -131,20 +131,25 @@ end
 
 function M.open(url,accept) return open(url,accept) end
 
-function M.post(url,payload)
+-- A standalone request owns its COM initialization. The updater instead
+-- holds one initialization for the lifetime of its installation lock.
+local function standalone(url,payload)
     local result=ole.CoInitializeEx(nil,2)
-    if result~=-2147417850 then check(result,'Initialize notifications') end
+    if result~=-2147417850 then check(result,'Initialize HTTP') end
     local ok,r=pcall(open,url,'application/json',payload)
     if not ok then
         if result>=0 then ole.CoUninitialize() end
-        error('Could not start notification',0)
+        error(payload and 'Could not start notification' or 'Could not connect to the timer service',0)
     end
     return {http=r,com=result>=0}
 end
+function M.post(url,payload) return standalone(url,payload) end
+function M.getJSON(url) return standalone(url) end
 function M.endPost(post)
     M.close(post.http)
     if post.com then ole.CoUninitialize() end
 end
+M.endRequest=M.endPost
 
 function M.close(r)
     release(ffi.gc(r,nil))
@@ -165,6 +170,12 @@ function M.postStatus(post)
         return code,ok and tonumber(body:match('"retry_after"%s*:%s*([%d%.]+)')) or 60
     end
     return code
+end
+function M.pollJSON(request,limit)
+    local code=status(request.http)
+    if not code then return end
+    if code~=200 then error('Timer feed HTTP '..code,0) end
+    return readBody(request.http,limit)
 end
 function M.poll(r,limit)
     local code=status(r)
