@@ -1,6 +1,12 @@
-# MQ2Bot 2.1.0
+# MQ2Bot 2.2.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.2.0** · Open [Bots → Upgrades](mq2bot/README.md#raid-gear-management) and put an item on your cursor. Your equipped items and stat changes stay at the top of every page, even without a raid scan. Rogue primary comparisons use Backstab damage.
+
+**Boss Farm** rechecks spawns after zoning, limits warp to one approach per boss and tracks each equipment drop until it is handed off or kept. Rogue primaries require a one-handed piercing weapon with verified positive Backstab damage.
+
+**Automatic Corner mode** is off by default. To enable it, go to [Settings → Appearance](mq2bot/README.md#window-size-and-opacity), check **Use Corner when inventory or bags open** and click **Save settings**. The main window will move to your chosen corner until you close inventory and the last open bag.
 
 **New in 2.1.0** · [Check boss drops](mq2bot/README.md#check-boss-drops) from Raid Timers. Click a boss name to see Deletar's drop list and odds, then click an item to inspect it in EQ through MQ2LinkDB. Works from any zone in Moonlit Keep, Classic and Corner mode.
 

@@ -67,9 +67,9 @@ end
 
 -- Apply a size once when switching profiles or changing scale. Subsequent
 -- frames leave the window free to resize via the usual corner grip.
-function M.prepare(ui,classic)
+function M.prepare(ui,classic,autoCorner)
     local normal=classic and 'classicSize' or 'moonSize'
-    local corner=ui.corner==true
+    local corner=ui.corner==true or autoCorner==true
     local key=corner and (classic and 'classicCornerSize' or 'moonCornerSize') or normal
     local now=mq.gettime()
     local percent=corner and clamp(ui.cornerScale,minScale,75,50) or clamp(ui.scale,minScale,125,100)
@@ -95,13 +95,14 @@ function M.prepare(ui,classic)
         if x and (corner or last.corner or last.reset) then
             place(x,y,w,h,width,height,anchor,prev)
         end
-        if switch and (corner or last.corner) and I.SetNextWindowCollapsed then
+        if switch and (corner or last.corner) and not (autoCorner or last.autoCorner) and I.SetNextWindowCollapsed then
             I.SetNextWindowCollapsed(false,ImGuiCond.Always or 1)
         end
         if switch then last.hover=now end
         last.corner,last.anchor,last.x,last.y,last.w,last.h=corner,anchor,x,y,w,h
         last.scale,last.reset=scale,nil
     end
+    last.autoCorner=autoCorner
     if I.SetNextWindowSizeConstraints then
         I.SetNextWindowSizeConstraints(ImVec2((classic and 480 or 760)*scale,(classic and 320 or 400)*scale),ImVec2(4096,4096))
     end
@@ -182,7 +183,10 @@ function M.controls(ui)
         end
         I.EndCombo()
     end
-    I.TextWrapped('Corner keeps this tab open. Click Expand or use /mq2bot full to return.')
+    ui.inventoryCorner=I.Checkbox('Use Corner when inventory or bags open',ui.inventoryCorner)
+    if ui.inventoryCorner then
+        I.TextWrapped('Your layout returns when inventory and all bags close. Click Expand or use /mq2bot full to restore it sooner.')
+    end
     M.SetNextItemWidth(196)
     ui.opacity=clamp((I.SliderInt('Window opacity',ui.opacity,30,100,'%d%%')),30,100,100)
     ui.fade=I.Checkbox('Fade when mouse leaves',ui.fade)

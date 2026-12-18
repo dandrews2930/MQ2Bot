@@ -231,6 +231,10 @@ function M.draw(s,cfg)
         I.SeparatorText(('Circuit %d   /   %s'):format(f.lap,f.phase:upper()))
         I.TextWrapped('%s',s.pauseReason or f.note)
         if entry then I.Text('Destination %d / %d   %s    %s',f.i,#f.plan.zones,entry.zone,f.boss or '') end
+        if f.batch and f.batch.total and f.batch.total>0 then
+            local pending=f.batch.queue[1]
+            I.TextWrapped('Drops checked %d / %d    %s',f.batch.checked,f.batch.total,pending and pending.name or '')
+        end
         if f.request then I.TextWrapped('%s',s.gear.note) end
     else
         same()

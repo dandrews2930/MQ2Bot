@@ -159,9 +159,18 @@ local function fallback(state, cfg, target, now, reason)
     return true
 end
 
+local function encounter(state,id)
+    local boss=state.farm and state.farm.encounter
+    if boss and boss.id==id then return boss end
+end
+
 local function approach(state, cfg, target, range, now, blocked)
     local warp = cfg.nav.useWarp
     local trip = runtime.approach
+    local boss=encounter(state,target.id)
+    -- Keep the initial warp in flight until arrival or timeout. A boss that
+    -- later moves out of reach can be approached with Nav, never a warp loop.
+    if boss and boss.warpAt and not (trip and trip.warp and trip.started) then warp=false end
     if trip and (trip.id ~= target.id or trip.warp ~= warp) then
         stopApproach()
         return
@@ -205,6 +214,7 @@ local function approach(state, cfg, target, range, now, blocked)
         local ok, err = Nav.moveToSpawn(target.id, stop, 'combat', warp)
         if ok then
             trip.started, trip.error = now, nil
+            if boss and warp then boss.warpAt=now end
             if not warp then Nav.trackTravel(trip, target.distance, now) end
         else
             local limit = math.max(5,cfg.nav.stuckTimeout)*1000
@@ -274,10 +284,12 @@ local function pullHome(state,cfg,target,now)
 end
 
 local function orderBots(state, cfg, target, now, ranged)
-    if not cfg.combat.useBots or (not ranged and not mq.TLO.Me.Combat()) then return end
+    local boss=encounter(state,target.id)
+    if not cfg.combat.useBots or (not boss and not ranged and not mq.TLO.Me.Combat()) then return end
     local selected = mq.TLO.Target
     if tonumber(selected.ID()) ~= target.id or selected.Type() ~= 'NPC'
             or selected.Dead() ~= false then return end
+    if boss and boss.orders then runtime.orders=boss.orders end
     -- After a warp/approach, give the server time to register our new position
     -- before bots are summoned to it.
     local arrived = runtime.arrived
@@ -287,6 +299,7 @@ local function orderBots(state, cfg, target, now, ranged)
     end
     if not runtime.orders then
         runtime.orders = {id = target.id, attackAt = now + BOT_DELAY_MS}
+        if boss then boss.orders=runtime.orders end
         mq.cmd('/say ^summon all')
         state.addLog('info', 'Summoning bots for ' .. target.name)
     elseif runtime.orders.attackAt and now >= runtime.orders.attackAt then
@@ -307,6 +320,12 @@ local function engageTarget(state, cfg, target, now)
         fight = {id=target.id, name=target.name, ranged=ranged}
         runtime.fight, runtime.facedTargetId, runtime.arrived = fight, 0, nil
     end
+    local boss=encounter(state,target.id)
+    -- Large models can push the player outside the preferred stop distance
+    -- while still in genuine melee reach. Allow the rally to finish there.
+    if boss and not ranged and cfg.nav.useWarp and (boss.warpAt or fight.hp) and maxRange>range then
+        range=math.max(range,maxRange-0.1)
+    end
     local near = distance <= range + RANGE_BUFFER
     local blocked = not ranged and near and boolean(function() return mq.TLO.Target.LineOfSight() end, true)==false
     if fight.confirm then
@@ -323,6 +342,13 @@ local function engageTarget(state, cfg, target, now)
     -- Keep the small movement buffer only inside the NPC's actual reach.
     local hold = near and runtime.attacking and fight.hp and (maxRange <= 0 or distance < maxRange)
     if blocked or (distance > range and not hold) then
+        if boss and cfg.nav.useWarp and fight.hp then
+            fight.outSince=fight.outSince or now
+            if now-fight.outSince<2000 then
+                state.modules.combat.status='Checking reach on '..target.name
+                return
+            end
+        end
         if fight.stepUntil then stopApproach() end
         fight.hp, fight.stepUntil, fight.refused = nil, nil, nil
         setAttack(false)
@@ -334,6 +360,7 @@ local function engageTarget(state, cfg, target, now)
         return
     end
 
+    fight.outSince=nil
     if runtime.approach then
         runtime.arrived = {id=target.id, at=now}
         stopApproach()

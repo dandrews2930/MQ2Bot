@@ -103,7 +103,7 @@ local function handleCommand(...)
     elseif sub == 'cancelupdate' then
         Update.cancel(State)
     elseif sub=='corner' or sub=='full' then
-        cfg.ui.corner=sub=='corner' and not cfg.ui.corner
+        Bags.toggleCorner(State,cfg.ui,sub=='full')
         State.uiOpen=true
     elseif sub == 'hud' then
         cfg.ui.hud = not cfg.ui.hud
@@ -244,6 +244,7 @@ while not State.terminate do
         UI.reset()
         State.addLog('info','Profile loaded. Press Start when ready.')
     end
+    Bags.observe(State,cfg,key,mq.gettime())
     if key then
         if not State.farm then Zones.tick(State,cfg,Bot) end
         monitorAction()

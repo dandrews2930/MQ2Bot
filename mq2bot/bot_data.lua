@@ -181,7 +181,7 @@ local function signature(state,cfg,item)
     -- A cursor can appear before the client supplies the level and slot data.
     -- Include those values but ignore the fluctuating display link.
     local parts={item.id,item.name,item.stack,item.req,table.concat(item.slots,',')}
-    for _,key in ipairs({'hp','ac','mana','endurance','damage','delay','allClasses','allRaces'}) do
+    for _,key in ipairs({'hp','ac','mana','endurance','damage','delay','weaponType','backstab','allClasses','allRaces','lore'}) do
         parts[#parts+1]=tostring(item[key])
     end
     for _,set in ipairs({item.classes,item.races}) do
@@ -205,16 +205,33 @@ function M.compare(state,cfg)
     local item=Items.cursor()
     local old=state.comparison
     if not item then
+        state.daggerCheck=nil
         if not old or old.id~=0 then state.comparison={id=0,rows={}} end
         return
     end
+    local player=Items.player(item)
+    local check=state.daggerCheck
+    if check and not Items.sameCursor(check.item,item) then state.daggerCheck,check=nil,nil end
+    if Items.piercing(item) then
+        item.backstab=item.backstab or Items.displayBackstab(item)
+        if check then
+            local ready=Items.inspectDagger(item,check.cursor,mq.gettime())
+            local worn=player.class==9 and player.items[13]
+            if ready and worn and worn.id and worn.id==check.wornID then
+                Items.inspectDagger(worn,check.worn,mq.gettime())
+            end
+        end
+        for i,r in ipairs(player.rows) do
+            if r.number==13 and player.class==9 then player.rows[i]=Items.row(item,player,13,nil,'player') end
+        end
+    end
     local sig=signature(state,cfg,item)
-    if old and old.id==item.id and old.sig==sig then return end
-    local result={id=item.id,rows={},item=item,sig=sig}
+    if old and old.id==item.id and old.sig==sig then old.player=player return end
+    local result={id=item.id,rows={},item=item,sig=sig,player=player}
     state.comparison=result
     result.name=item.name
     for _,b in pairs(state.botCache) do
-        if Items.compatible(item,b) then
+        if lower(b.name)~=lower(player.name) and Items.compatible(item,b) then
             local group,source=M.placement(state,cfg,b.name)
             for _,slot in ipairs(item.slots) do
                 result.rows[#result.rows+1]=Items.row(item,b,slot,group,source)

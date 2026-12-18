@@ -73,7 +73,7 @@ local function transfer(state, cfg, job, now, sameWindow)
         record(state, item, 'Cursor occupied')
         return 'Unexpected item on cursor'
     end
-    if now >= item.deadline then
+    if now >= item.deadline and (not item.received or cursor~=0 or T.Window('ConfirmationDialogBox').Open()) then
         record(state, item, 'Unverified')
         local err = 'Transfer timed out for ' .. item.name
         if sameWindow and cursor == 0 and not T.Window('ConfirmationDialogBox').Open() then
@@ -97,11 +97,13 @@ local function transfer(state, cfg, job, now, sameWindow)
         end
         return
     end
-    local received = (bagCount(item.id) or 0) - item.before
+    local received = item.received or ((bagCount(item.id) or 0) - item.before)
     if received > 0 then
         item.received = received
+        -- FindItemCount can update before the individual pack slots do.
+        -- Finish this receipt before clicking another copy of the same drop.
+        if job.boss and not job.boss.received(item,now) then return end
         record(state, item, 'Looted')
-        if job.boss then job.boss.received(item) end
         job.pending = nil
         job.readyAt = now + 150
     end
@@ -118,6 +120,9 @@ function M.tick(state, cfg, job, now, sameWindow)
     if not sameWindow then return true, job.retry end
     if now < job.readyAt then return false end
     if not job.slot then
+        -- Boss loot can arrive in multiple packets. A partial count would
+        -- otherwise permanently exclude the later slots from this pass.
+        if job.boss and now<job.deadline then return false end
         local count = tonumber(T.Corpse.Items())
         if not count or count == 0 then
             if now < job.deadline then return false end

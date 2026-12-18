@@ -141,6 +141,7 @@ end
 local function statsFrom(t,entry)
     if not t or tonumber(t.ID())~=entry.id or t.Name()~=entry.name then return end
     local stats=Items.stats(t)
+    if Items.piercing(stats) then stats.backstab=stats.backstab or Items.displayBackstab(entry) end
     if stats.hp and stats.ac and stats.mana and stats.endurance then return stats end
 end
 local function readStats(j)
@@ -150,8 +151,9 @@ local function readStats(j)
         return statsFrom(di.Item,entry) or statsFrom(di,entry)
     end
 end
-local function needStats(item)
-    return item and item.id and (not item.hp or not item.ac or not item.mana or not item.endurance)
+local function needStats(item,roguePrimary)
+    return item and item.id and (not item.hp or not item.ac or not item.mana or not item.endurance
+        or roguePrimary and (not item.weaponType or Items.piercing(item) and not item.backstab))
 end
 local function complete(s,j)
     local msg=('Scanned %d bots. %d unavailable.'):format(j.done,j.skipped)
@@ -206,7 +208,7 @@ local function start(s,cfg,req,now)
     if j.onlyStats then
         for key,b in pairs(g.bots) do
             if s.liveBots.raid[key] then
-                for _,item in pairs(b.items) do if needStats(item) then collect(j,item) end end
+                for slot,item in pairs(b.items) do if needStats(item,b.class==9 and slot==13) then collect(j,item) end end
             end
         end
         if #j.links==0 then return finish(s,'No missing stats in saved raid scans.') end
@@ -266,12 +268,13 @@ local function remember(s,j)
         if item.id then
             local prev=old and old.items[slot]
             if prev and Items.sameSlot(prev,item) and prev.link==item.link then
-                for _,k in ipairs({'hp','ac','mana','endurance','damage','delay'}) do item[k]=tonumber(prev[k]) end
+                for _,k in ipairs({'hp','ac','mana','endurance','damage','delay','backstab'}) do item[k]=tonumber(prev[k]) end
+                item.weaponType=prev.weaponType
             end
             if j.sent and not j.already[slot] and item.id==j.give.item.id and item.name==j.give.item.name then
-                for _,k in ipairs({'hp','ac','mana','endurance','damage','delay'}) do item[k]=j.give.item[k] end
+                for _,k in ipairs({'hp','ac','mana','endurance','damage','delay','weaponType','backstab'}) do item[k]=j.give.item[k] end
             end
-            if j.details and needStats(item) then collect(j,item) end
+            if j.details and needStats(item,b.class==9 and slot==13) then collect(j,item) end
         end
     end
     b.items,b.scanned=j.items,os.time()
@@ -293,6 +296,11 @@ local function send(s,j,now)
     local worn=false
     for _,v in ipairs(c.slots) do if v==slot then worn=true end end
     local old=b.items[slot]
+    if (slot==13 or slot==14) and b.class==9 then
+        if c.link and Items.piercing(c) then c.backstab=c.backstab or req.item.backstab end
+        local reason=Items.primaryProblem(c,b,slot)
+        if reason then return finish(s,reason,true) end
+    end
     if j.routeRequest then
         if not Items.vacant(c,b,slot) then return finish(s,'Empty slot is no longer available.',true) end
         j.before=b.items

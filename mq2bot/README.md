@@ -1,4 +1,4 @@
-# MQ2Bot 2.1.0
+# MQ2Bot 2.2.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -25,6 +25,9 @@ Both Moonlit Keep and Classic have the following controls under **Settings → A
 - **Window scale** adjusts the normal window, fonts, buttons and layout together from 40% to 125%. **100%** restores normal scale.
 - **Corner scale** runs from 40% to 75%. Starting from the default dimensions, **40%** gives you 320 × 240, **50%** gives you 400 × 300 and **60%** gives you 480 × 360. Release the slider to apply the new scale. For easier reading, start at 50% and expand for detailed edits.
 - **Corner position** picks any of the four corners of the game window. You can still drag the title bar to move the window and drag the edge to resize it. The normal and corner windows remember their sizes separately. Entering Corner again snaps it to your chosen corner.
+- **Use Corner when inventory or bags open** is off by default. Check the box and click **Save settings** to enable it for this profile. Opening EQ's inventory or a carried bag will then temporarily move the main window to your chosen corner. Close the inventory and the last open bag to restore your previous layout. If you were already in Corner mode, you stay there. The HUD, bot orders bar and DPS meter stay in place.
+
+With automatic Corner mode enabled, click **Expand** or use `/mq2bot full` to keep the main window expanded for the rest of that inventory session.
 
 **Window opacity** controls the whole window. Enable **Fade when mouse leaves** to dim it after a short delay. Set **Background opacity** lower than your normal opacity. Hover over the main window to restore it. The HUD, DPS meter and bot orders bar keep their own size and visibility.
 
@@ -175,7 +178,9 @@ If you're already in a selected zone, that zone goes first for this run. From el
 
 In each destination the script checks for players outside your raid. It skips an occupied zone and gates back when safe. A later arrival blocks new pulls. An active attacker or an item transfer can delay departure. If the cursor or a transfer needs attention, the route pauses. The hub itself can be crowded.
 
-Each selected boss is checked in order. Missing bosses are skipped. The route uses your rotation, readiness, emergency settings and EQEmu bot orders. It honors ignored NPCs and blacklisted areas. Normal camp limits, smart pulls, level and named filters, follow, assist, general corpse sweeps and zone-profile switching are suspended. Only selected bosses and eligible attackers are fought. Enable **Refill saved raid** with a saved plan to restore missing bots between fights.
+Each selected boss is checked in order. If a name lookup misses, Boss Farm checks the zone spawn list and allows ten seconds after arrival for spawns to load. It matches the full name and accounts for underscores, spacing and different apostrophes. It skips missing bosses. In Warp mode it warps to a boss at most once, then summons the bots and orders them to attack after arrival. If the boss moves out of reach for more than two seconds, it tries Nav.
+
+The route uses your rotation, readiness, emergency settings and EQEmu bot orders. It honors ignored NPCs and blacklisted areas. Normal camp limits, smart pulls, level and named filters, follow, assist, general corpse sweeps and zone-profile switching are suspended. Only selected bosses and eligible attackers are fought. Enable **Refill saved raid** with a saved plan to restore missing bots between fights.
 
 The route returns to the hub after the last boss in each zone. It stops after one circuit unless **Repeat route** is enabled. The repeat delay is measured in seconds at the hub. **Pause**, **Stop** and turning the mode off interrupt the route. Death pauses it. Check your position and cursor before resuming.
 
@@ -184,6 +189,8 @@ The route returns to the hub after the last boss in each zone. It stops after on
 The farmer opens the classic loot window only for a confirmed NPC corpse with the engaged boss's original spawn ID. A server that changes the ID on death can cause a skipped corpse. It collects wearable drops, skips items marked **Ignore** and honors bag reserves and lore checks. Name, value and listed-only filters from regular looting do not restrict boss equipment. **Accept no-drop boss equipment** permits matching no-drop loot prompts on this route. Otherwise the usual explicit no-drop Keep rules apply.
 
 **Auto-equip empty raid bot slots** is a separate opt-in under **Travel and gear**. With it off, collected gear remains in your bags. With it on, the script records the new bag position of each piece, scans owned bots using the English `^botlist` and `^inventorylist` responses and ranks eligible empty slots by role. Initial scans of large raids take time. The script checks level, class, race, wear slots and lore. Stacks, uncertain items and unmatched drops stay in your bags. It skips a primary slot when equipping it might displace a secondary item.
+
+**Drops checked** tracks the temporary queue for the current corpse. Each piece gets its own entry, even if several share an item ID. MQ2Bot waits for the bag slot to update and works through the queue before moving on. It keeps a piece if it cannot verify the new copy or find a compatible empty slot. A rogue primary needs a one-handed piercing weapon with positive Backstab damage. MQ2Bot may open the item's link through MQ2ItemDisplay to verify that number.
 
 Before each `^inventorygive byname`, MQ2Bot rechecks the bag item, cursor, recipient, raid presence and empty slot. It reads the bot's slots again after the give. A verified handoff can free a lore restriction for another copy on the same corpse. Leave bags, target, cursor and other inventory scanners alone during a run. An interrupted give may already have happened. Check your bags and the bot before restarting. A failed verification never triggers a second give automatically.
 
@@ -298,11 +305,15 @@ If present, the EmuBot server database in MacroQuest resources and the JSON layo
 
 Open **Bots → Upgrades**, click **Gear** on the compact bar or use `/mq2bot gear`. You can browse saved results while hunting. Pause or stop hunting before starting a scan or giving an item.
 
+**Check your own gear first.** Put an item on your cursor. The gold **YOU** rows compare it to your live equipment, including each eligible ear, wrist or finger. They stay above the bots when you search, change pages or turn on **Upgrades only**. You can do this without a raid or a scan. These rows are read-only. Equip your own items in EQ.
+
+**Rogue primaries** require a one-handed piercing weapon with verified positive Backstab damage. The **BS** score shows the change in Backstab damage. A replacement must improve it. Use **Read Backstab** for the cursor dagger and **Read missing stats** with an empty cursor for saved bot scans. These checks may open item windows through MQ2ItemDisplay. Unknown Backstab damage blocks the primary handoff. Fill a rogue bot's primary before giving it an offhand weapon that can go in either hand. Some servers choose the first open hand.
+
 1. Stand still out of combat with your bots in the raid and clear the cursor. Close loot, trade and confirmation windows. Run only one bot inventory scanner at a time. The server's slot lines omit the bot's name.
 2. Click **Scan raid**. MQ2Bot checks ownership with `^botlist` and requests one inventory at a time with `^inventorylist byname`. It leaves your game target alone. A complete scan replaces that bot's old record. An interrupted or overlapping reply stops the scan and keeps previous complete records.
 3. Leave **Open item links for stats** checked to inspect distinct equipment links using MQ2ItemDisplay. This opens item windows and can take time on a large raid. Turn it off to collect names and empty slots first. **Read missing stats** can fill in missing numbers later. Select a bot to inspect every slot or rescan just that bot.
 4. Put one item on the cursor. Use the search field for a bot name, class code, group such as G3 or slot. **Raid only** starts on. Clear it to include other saved bots. **Upgrades only** limits results to positive scores.
-5. Select a row and review the equipped item, slot, gains and losses. Check augments, effects, paired slots and both hands yourself. Leave bag space for any returned equipment. Click **Give to [bot] / [slot]** only when you want to transfer the cursor item. The server controls the exchange.
+5. Select a bot row and review the equipped item, slot, gains and losses. Check augments, effects, paired slots and both hands yourself. Leave bag space for any returned equipment. Click **Give to [bot] / [slot]** only when you want to transfer the cursor item. The server controls the exchange.
 
 The named button checks the item, bot, ownership and slot again, sends one `^inventorygive byname` with the requested slot and reads the inventory again to verify placement. It never automatically removes the old item or clears the cursor. If the server rejects the item, assigns another slot or cannot confirm the result, review the message and check both the bot and your cursor before trying again. Cancelling after the give was sent cannot undo a transfer.
 

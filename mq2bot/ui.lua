@@ -17,6 +17,7 @@ local RadarPanel = require('moon_radar')
 local Desk = require('bot_desk')
 local FarmView=require('boss_view')
 local TimerView=require('timer_view')
+local Bags=require('bags')
 local Monitor = require('monitor_view')
 
 local M = {}
@@ -504,7 +505,10 @@ local function drawHeader(state, cfg)
         end
     end
     imgui.SameLine()
-    if imgui.Button(cfg.ui.corner and 'Expand' or 'Corner',ImVec2(90,0)) then cfg.ui.corner=not cfg.ui.corner end
+    local corner=Bags.corner(state,cfg.ui)
+    if imgui.Button(corner and 'Expand' or 'Corner',ImVec2(90,0)) then
+        Bags.toggleCorner(state,cfg.ui)
+    end
     cfg.nav.useWarp = imgui.Checkbox('Use MQ2RWarp', cfg.nav.useWarp)
     imgui.SameLine()
     cfg.combat.useBots = imgui.Checkbox('Use EQEmu bots', cfg.combat.useBots)
@@ -550,7 +554,7 @@ function M.draw(state, cfg)
         return
     end
 
-    local flags=imgui.prepare(cfg.ui,true)
+    local flags=imgui.prepare(cfg.ui,true,state.autoCorner)
     local open, visible = imgui.Begin('MQ2 Bot', state.uiOpen, flags)
     imgui.enter(visible)
     if not open then

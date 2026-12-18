@@ -22,16 +22,16 @@ local function match(ui,r)
         (query=='' or r.name:lower():find(query,1,true) or (Keys.short[r.class] or ''):lower()==query
         or group(r):lower()==query or (r.slot or ''):lower():find(query,1,true))
 end
-local function page(ui,n)
+local function page(ui,n,reserved)
     local width=I.GetContentRegionAvail()
-    local count=width<710 and 5 or 7
+    local count=math.max(3,(width<710 and 5 or 7)-(reserved or 0))
     local pages=math.max(1,math.ceil(n/count))
     ui.page=math.min(ui.page,pages)
     if I.SmallButton('<##gear') then ui.page=math.max(1,ui.page-1) end
     I.SameLine() I.TextDisabled('%d / %d',ui.page,pages)
     I.SameLine()
     if I.SmallButton('>##gear') then ui.page=math.min(pages,ui.page+1) end
-    I.SameLine() I.TextDisabled('%d matches',n)
+    I.SameLine() I.TextDisabled(reserved and '%d bot slots' or '%d matches',n)
     return (ui.page-1)*count+1,math.min(ui.page*count,n)
 end
 
@@ -127,42 +127,70 @@ local function ranking(s,c,ui)
             if not best and r.score and r.score>0 then best=r end
         end
     end
-    if #rows==0 then
-        I.TextWrapped('No matching upgrades. Clear filters or scan with an empty cursor. Class, race and required level apply.')
+    local player=c.player
+    local own=player and player.rows or {}
+    if player and player.reason then
+        I.TextWrapped('YOU  /  %s    %s',player.name,player.reason)
+    end
+    local start,last=1,0
+    if #rows>0 then start,last=page(ui,#rows,#own) end
+    if Items.piercing(c.item) then
+        if #rows>0 then I.SameLine() end
+        if I.SmallButton('Read Backstab') then
+            local worn=player and player.items[13]
+            s.daggerCheck={item=c.item,cursor={},worn={},wornID=worn and worn.id}
+        end
+        I.SameLine() I.TextDisabled('BS %s',tostring(c.item.backstab or '?'))
+    end
+    if #rows==0 and #own==0 then
+        I.TextWrapped('No matching bot slots. Clear filters or scan with an empty cursor.')
         return
     end
-    local start,last=page(ui,#rows)
     local x,y,w=D.canvas()
     if w<280 then I.TextWrapped('Widen the window for comparisons.') return end
     local base=x+w*.49
     local cw=w*.51/7
-    D.text(x+8,y+10,'BOT  /  SLOT',D.muted,12,w*.25)
+    D.text(x+8,y+10,'NAME  /  SLOT',D.muted,12,w*.25)
     D.text(x+w*.26,y+10,'EQUIPPED',D.muted,12,w*.22)
     for n,h in ipairs({'AC','HP','Mana','End','Dmg','Dly','Score'}) do
         D.text(base+(n-1)*cw,y+10,h,n==7 and D.gold or D.muted,12,cw-3,'right')
     end
     local yy=y+22
-    for i=start,last do
-        local r=rows[i]
+    local function drawRow(r,self)
         local key=r.name..'_'..r.number
         local tip=('%s  /  %s  /  %s\n%s\n%s'):format(r.name,r.role,r.slot,r.current or 'No equipment record',
-            r.reason or 'Estimated from base stats. Check augments, effects and two-handed gear.')
-        if buttonRow(x,yy,w,'fit_'..key,ui.pick==key,tip) then ui.pick=key end
-        local color=r==best and D.gold or D.ink
-        D.text(x+8,yy+9,r.name,color,13,w*.25-8)
-        D.text(x+8,yy+24,group(r)..'  '..(Keys.short[r.class] or '?')..'  '..r.slot,D.muted,11,w*.25-8)
-        D.text(x+w*.26,yy+16,r.current or 'Not scanned',r.old.empty and D.amber or D.muted,12,w*.22)
-        for n,k in ipairs(stats) do
-            D.text(base+(n-1)*cw,yy+16,delta(r[k]),tint(k,r[k]),12,cw-3,'right')
+            r.reason or (r.backstab and 'Score is the change in Backstab damage.' or 'Estimated from base stats. Check augments, effects and two-handed gear.'))
+        if self then
+            if D.hit('gear_self_'..r.number,x,yy,w,32,tip..'\nYour gear is comparison only.') then ui.pick=nil end
+            D.box(x,yy,w,32,D.sel,4)
+            D.box(x,yy,3,32,D.gold,2)
+        elseif buttonRow(x,yy,w,'fit_'..key,ui.pick==key,tip) then ui.pick=key end
+        local color=(self or r==best) and D.gold or D.ink
+        D.text(x+8,yy+9,(self and 'YOU  /  ' or '')..r.name,color,13,w*.25-8)
+        D.text(x+8,yy+24,(self and '' or group(r)..'  ')..(Keys.short[r.class] or '?')..'  '..r.slot,D.muted,11,w*.25-8)
+        D.text(x+w*.26,yy+16,r.current or (self and 'Unknown' or 'Not scanned'),r.old.empty and D.amber or D.muted,12,w*.22)
+        if r.reason and r.reason~='Stats missing' and r.reason~='Check item types' then
+            D.text(base,yy+16,r.reason,D.amber,12,7*cw-8,'right')
+        else
+            for n,k in ipairs(stats) do
+                D.text(base+(n-1)*cw,yy+16,delta(r[k]),tint(k,r[k]),12,cw-3,'right')
+            end
+            if r.backstab then D.text(base+6*cw,yy+7,'BS',D.gold,10,cw-5,'right') end
+            D.text(base+6*cw,yy+(r.backstab and 22 or 16),delta(r.score),tint('score',r.score),13,cw-5,'right')
         end
-        D.text(base+6*cw,yy+16,delta(r.score),tint('score',r.score),13,cw-5,'right')
         yy=yy+35
     end
+    for _,r in ipairs(own) do drawRow(r,true) end
+    for i=start,last do drawRow(rows[i],false) end
     D.finish(x,y,w,yy-y)
+    if #rows==0 then
+        I.TextWrapped('No matching bot slots. Your rows are comparison only.')
+        return
+    end
     local pick
     for _,r in ipairs(rows) do if ui.pick==r.name..'_'..r.number then pick=r end end
     if not pick then
-        I.TextWrapped('Select a row to review a handoff. Score estimates base stats by role. Check augments, effects and paired slots.')
+        I.TextWrapped('Select a bot to review a handoff. Your rows are comparison only. Check augments, effects and both hands.')
         return
     end
     local r=pick
@@ -209,7 +237,7 @@ function M.draw(s,cfg,ui)
         D.jewel('Inventory',x+6,y+5,32,D.gold)
         D.text(x+46,y+13,c.name,D.gold,15,w-55)
         local item=c.item
-        local note=('Lv %d   /   AC %s   HP %s   Mana %s   End %s   /   %d compatible slots'):format(
+        local note=('Lv %d   /   AC %s   HP %s   Mana %s   End %s   /   %d bot slots'):format(
             item.req,item.ac or '-',item.hp or '-',item.mana or '-',item.endurance or '-',#c.rows)
         D.text(x+46,y+31,note,D.muted,12,w-55)
         D.finish(x,y,w,42)

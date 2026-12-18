@@ -45,6 +45,7 @@ function M.init(cfg)
         openOnStart = cfg.ui.openOnStart
     end
     M.uiOpen = openOnStart
+    M.bagsUntil,M.bagsOverride,M.autoCorner=nil,nil,nil
 
     require('session').reset(M)
 

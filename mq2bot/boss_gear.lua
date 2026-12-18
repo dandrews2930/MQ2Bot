@@ -43,7 +43,7 @@ local function choose(s,f,c)
 end
 
 function M.batch(s,f)
-    local batch={id=f.id,queue={},lore={}}
+    local batch={id=f.id,queue={},lore={},checked=0,total=0}
     local cfg=f.cfg.loot
     function batch.inspect(item,unit)
         if Rules.action(cfg,item.name)=='Ignore' then return false,'Ignored' end
@@ -61,22 +61,32 @@ function M.batch(s,f)
         end
         return true
     end
-    function batch.received(item)
-        f.loot=f.loot+1
-        if not item.beforeSlots then return end
-        local found
-        for where,v in pairs(positions()) do
-            if v.id==item.id and item.beforeSlots[where]==0 then
-                if found then found=nil break end
-                found={where=where,item=Items.read(v.unit)}
+    function batch.received(item,now)
+        -- Hold a separate receipt for each drop, including duplicate IDs.
+        -- Never resolve one by name or substitute an existing copy.
+        local entry={name=item.name,id=item.id}
+        if item.beforeSlots and item.received==1 then
+            item.packDeadline=item.packDeadline or now+2000
+            for where,v in pairs(positions()) do
+                if v.id==item.id and item.beforeSlots[where]==0 then
+                    if entry.where then entry.where,entry.item=nil,nil break end
+                    entry.where,entry.item=where,Items.read(v.unit)
+                end
             end
-        end
-        local c=found and found.item
-        if item.received==1 and c and c.name==item.name and c.id==item.id and c.stack==1 and c.link and c.known then
-            batch.queue[#batch.queue+1]=found
+            local c=entry.item
+            if not c or c.name~=item.name or c.id~=item.id or c.stack~=1 or not c.link or not c.known or #c.slots==0 then
+                if now<item.packDeadline then return false end
+                entry.reason='Could not verify a unique new bag slot and item data.'
+            end
         else
-            s.addLog('warn','Kept '..item.name..' in bags. Could not verify one new bag slot.')
+            entry.reason='Only single equipment drops can be given.'
         end
+        f.loot=f.loot+1
+        if f.plan.give then
+            batch.total=batch.total+1
+            batch.queue[#batch.queue+1]=entry
+        end
+        return true
     end
     return batch
 end
@@ -98,6 +108,32 @@ function M.scan(s,f,now)
     f.note=s.gear.note
 end
 
+local function complete(s,f,reason)
+    local batch=f.batch
+    local entry=table.remove(batch.queue,1)
+    batch.checked=batch.checked+1
+    if reason then
+        f.note='Kept '..entry.name..'. '..reason
+        s.addLog('info',f.note)
+    end
+end
+
+local function needsBackstab(s,f,item)
+    if not Items.piercing(item) or item.backstab~=nil then return false end
+    for _,slot in ipairs(item.slots) do
+        if slot==13 then
+            for key,spawn in pairs(f.scanned) do
+                local p,b=s.liveBots.raid[key],s.gear.bots[key]
+                if p and p.here and p.id==spawn and b and b.class==9 and Items.compatible(item,b)
+                        and b.items[13] and b.items[13].empty and b.items[14] and b.items[14].empty then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 function M.distribute(s,f,now)
     if f.request then
         local r=f.request
@@ -110,6 +146,7 @@ function M.distribute(s,f,now)
         if f.batch.lore[r.item.id] then f.batch.revisit=true end
         f.given,f.request=f.given+1,nil
         f.note=r.message
+        complete(s,f)
         return
     end
     if f.pickup then
@@ -121,22 +158,30 @@ function M.distribute(s,f,now)
             return false,'Pickup could not be confirmed. Check the cursor and bags.'
         end
         local b=nextItem.bot
+        if Items.piercing(c) then c.backstab=c.backstab or nextItem.item.backstab end
         f.pickup=nil
         request(s,f,{mode='give',name=b.name,spawn=b.spawn,slot=b.number,item=c,old={empty=true}},now)
         f.note='Verifying '..c.name..' for '..b.name
         return
     end
     if (tonumber(T.Cursor.ID()) or 0)>0 then return false,'Cursor occupied. Check your bags.' end
-    local entry=table.remove(f.batch.queue,1)
+    local entry=f.batch.queue[1]
     if not entry then return true end
+    if entry.reason then return complete(s,f,entry.reason) end
     local slot=positions()[entry.where]
     if not slot or slot.id~=entry.item.id or not Items.sameCursor(entry.item,Items.read(slot.unit)) then
         return false,'Bag contents changed. Check '..entry.item.name..'.'
     end
+    if needsBackstab(s,f,entry.item) then
+        entry.check=entry.check or {}
+        if not Items.inspectDagger(entry.item,entry.check,now) then
+            f.note='Checking Backstab damage on '..entry.name
+            return
+        end
+    end
     local b=choose(s,f,entry.item)
     if not b then
-        s.addLog('info','Kept '..entry.item.name..'. No verified empty slot remains.')
-        return
+        return complete(s,f,'No verified compatible empty slot remains.')
     end
     entry.deadline,entry.bot=now+3000,b
     f.pickup=entry

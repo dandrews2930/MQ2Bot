@@ -4,6 +4,7 @@ local ImVec2=I.vector
 local D=require('moon_skin')
 local View=require('moon_view')
 local Update=require('update')
+local Bags=require('bags')
 local M={}
 local page='Overview'
 local pages={
@@ -100,10 +101,12 @@ local function header(state,cfg)
         if on then D.border(px,y+15,bw,26,D.rim,4) end
         D.text(px,cy,label,on and D.gold or D.muted,13,bw,'center')
     end
-    local corner=cfg.ui.corner
+    local corner=Bags.corner(state,cfg.ui)
     local label=corner and 'Expand' or 'Corner'
     local tip=corner and 'Restore normal size and position  /  /mq2bot full' or 'Shrink this tab into a screen corner  /  /mq2bot corner'
-    if button(label,label,bx+138,y+13,99,corner,tip) then cfg.ui.corner=not corner end
+    if button(label,label,bx+138,y+13,99,corner,tip) then
+        Bags.toggleCorner(state,cfg.ui)
+    end
     local right=x+w-14
     if state.engaged then
         if button('','Stop',right-36,y+13,36,false,'Stop all active modules') then state.uiCommand='stop' end
@@ -243,7 +246,7 @@ function M.draw(state,cfg,panels,filter)
         cfg.ui.hud=open
     end
     if state.uiOpen then
-        local flags=I.prepare(cfg.ui,false)
+        local flags=I.prepare(cfg.ui,false,state.autoCorner)
         local open,visible=I.Begin('MQ2Bot   /   Moonlit Keep   v'..Update.version..'###MQ2BotV1',true,ImGuiWindowFlags.NoScrollbar+flags)
         I.enter(visible)
         if visible then main(state,cfg,panels,filter) end

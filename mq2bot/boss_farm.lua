@@ -122,11 +122,52 @@ function M.outsiders()
     return all-raid
 end
 
-local function exact(name)
-    local unit=T.Spawn('npc = '..name)
+-- Timers and EQ can use different word separators and apostrophes.
+-- Keep full names, including numbers, so a partial match never starts a pull.
+local function key(name)
+    return Plan.clean((name or ''):gsub('[_%s]+',' '):gsub('`',"'")):lower()
+end
+local function matches(unit,wanted)
     local id=tonumber(unit.ID()) or 0
     if id>0 and unit.Type()=='NPC' and unit.Dead()==false and unit.Targetable()~=false
-            and (unit.CleanName() or ''):lower()==name:lower() then return unit,id end
+            and key(unit.CleanName())==wanted then return unit,id end
+end
+local function exact(name)
+    return matches(T.Spawn('npc = '..name),key(name))
+end
+
+-- Name filters can interpret pieces of NPC names as search arguments. On
+-- a miss, check the actual zone list, retaining only IDs between ticks.
+local function locate(f,name,now)
+    local u,id=exact(name)
+    if u then return u,id end
+    local wanted=key(name)
+    local scan=f.scan
+    if not scan or now>=scan.refresh then
+        scan={ids={},refresh=now+1000}
+        f.scan=scan
+        local function add(spawn)
+            if spawn.Type()~='NPC' or spawn.Dead()~=false or spawn.Targetable()==false then return end
+            local k,n=key(spawn.CleanName()),tonumber(spawn.ID())
+            if n and n>0 then scan.ids[k]=n end
+        end
+        if mq.getAllSpawns then
+            for _,spawn in ipairs(mq.getAllSpawns()) do add(spawn) end
+        else
+            scan.count,scan.index=tonumber(T.SpawnCount('npc targetable')()) or 0,1
+            scan.refresh=math.huge
+        end
+    end
+    if scan.index then
+        for i=scan.index,math.min(scan.count,scan.index+31) do
+            local spawn=T.NearestSpawn(i..',npc targetable')
+            local n=tonumber(spawn.ID())
+            if n and n>0 then scan.ids[key(spawn.CleanName())]=n end
+            scan.index=i+1
+        end
+        if scan.index>scan.count then scan.index,scan.refresh=nil,now+1000 end
+    end
+    if scan.ids[wanted] then return matches(T.Spawn(scan.ids[wanted]),wanted) end
 end
 local function arrive(s,f,now,here)
     if f.expected and here~=f.expected then
@@ -140,6 +181,7 @@ local function arrive(s,f,now,here)
     end
     f.expected,f.from,f.settle,f.checkAt,f.scanned,f.busy=nil,nil,nil,nil,nil,nil
     f.zone=s.zoneKey
+    f.scan,f.searchAt,f.encounter=nil,nil,nil
     if here==f.plan.hub then
         if f.i>#f.plan.zones then
             if not f.plan.repeatRoute then
@@ -153,6 +195,7 @@ local function arrive(s,f,now,here)
             phase(f,'porter','Finding '..f.plan.porter,now)
         end
     elseif f.plan.zones[f.i] and here==f.plan.zones[f.i].zone then
+        f.zoneReady=now+10000
         log(s,f,'Arrived in '..here)
         phase(f,'find','Checking players and bosses',now)
     else
@@ -220,7 +263,7 @@ local function leave(s,f,now)
     phase(f,'gate','Returning to '..f.plan.hub,now)
 end
 local function nextBoss(s,f,now)
-    f.revisits=nil
+    f.revisits,f.searchAt,f.encounter=nil,nil,nil
     f.n,f.id,f.batch,f.boss,f.fought,f.corpseAt=f.n+1,nil,nil,nil,nil,nil
     phase(f,'find','Checking next boss',now)
 end
@@ -263,10 +306,12 @@ local function find(s,f,now)
         if now-f.since>45000 then return 'Check the automatic rotation.' end
         return
     end
-    local u,id=exact(boss.name)
+    local u,id=locate(f,boss.name,now)
     if not u then
-        if now-f.since<1200 then return end
-        log(s,f,boss.name..' not up in '..entry.zone)
+        f.searchAt=f.searchAt or now
+        f.note='Checking spawns for '..boss.name
+        if now<math.max(f.zoneReady,f.searchAt+2000) or f.scan.index then return end
+        log(s,f,boss.name..' not found in '..entry.zone..' after rechecking')
         return nextBoss(s,f,now)
     end
     local ok,why=Targets.allowed(s,f.cfg,u)
@@ -279,7 +324,7 @@ local function find(s,f,now)
         if now-f.since>30000 then return 'Join a raid before fighting.' end
         return
     end
-    f.id,f.boss=id,boss.name
+    f.id,f.boss,f.encounter=id,boss.name,{id=id}
     log(s,f,'Engaging '..f.boss)
     phase(f,'fight','Targeting '..f.boss,now)
 end
@@ -299,7 +344,7 @@ local function fight(s,f,now)
         phase(f,'corpse','Waiting for combat to end',now)
         return
     end
-    if kind~='NPC' or (u.CleanName() or ''):lower()~=f.boss:lower() then
+    if kind~='NPC' or key(u.CleanName())~=key(f.boss) then
         stopFight(s,f)
         f.corpseAt=f.corpseAt or now
         if now-f.corpseAt>5000 then
