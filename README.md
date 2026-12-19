@@ -1,8 +1,8 @@
-# MQ2Bot 2.4.8
+# MQ2Bot 2.4.9
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
 
-**New in 2.4.8** · Add a manual Burn sequence with one-click triggering and per-action delays.
+**New in 2.4.9** · Added a Burn trigger to the compact Orders HUD beside Guard and Hold.
 
 **New in 2.4.6** · Configure bot spells, disciplines and AAs to trigger during your combat even when the main controller is stopped.
 

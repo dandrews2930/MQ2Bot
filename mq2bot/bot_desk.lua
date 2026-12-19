@@ -50,7 +50,7 @@ local function notify(s)
 end
 local controls={
     {'Attack','attack','Combat',0xf18a84},{'Summon','summon','Bots',0x78c7ff},{'Guard','guard','shield',0x86e3c4,'follow'},
-    {'Hold','hold','Pause',0xf6c57e,'release'},{'Auras','auras','Buffs',0xc5abff},
+    {'Hold','hold','Pause',0xf6c57e,'release'},{'Burn','burn','AA',0xf0bd70},{'Auras','auras','Buffs',0xc5abff},
 }
 local function timerText(ms)
     if ms<=0 then return 'Ready' end
@@ -64,16 +64,24 @@ local function orders(s,cfg,width,compact)
     local now=mq.gettime()
     w=width or w
     local gap=5
-    local step=(w+gap)/5
+    local step=(w+gap)/#controls
     local _,target=Keys.recipient(ui.who)
     for i,v in ipairs(controls) do
         local bx=x+(i-1)*step
         local id=v[2]
-        local tip=v[1]..'  /  '..(target or 'Select a recipient')
+        local tip=v[1]..'  /  '..(id=='burn' and (s.botBurnStatus or 'Run the saved Burn sequence on the current named target')
+            or (target or 'Select a recipient'))
         if v[5] then tip=tip..'  /  Right-click to clear '..id end
         if id=='auras' then tip=tip..'  /  '..keys.auras[1].name..' + '..keys.auras[2].name end
+        if id=='burn' then tip=tip..'  /  Click to start; click again to cancel. Hotkey: /mq2bot burn' end
         local click,hot=D.hit('order_'..id,bx,y,step-gap,47,tip)
-        if click then Keys.request(s,cfg,id,ui.who)
+        if click and id=='burn' then
+            if s.botBurn then Keys.cancelBurn(s,'Burn cancelled by user.')
+            else
+                local ok,msg=Keys.triggerBurn(s,cfg)
+                if not ok then s.keyStatus=msg s.keyUntil=mq.gettime()+4000 end
+            end
+        elseif click then Keys.request(s,cfg,id,ui.who)
         elseif hot and v[5] and I.IsItemClicked(1) then Keys.request(s,cfg,v[5],ui.who) end
         D.box(bx,y,step-gap,47,hot and D.hover or D.panel,5)
         D.border(bx,y,step-gap,47,hot and v[4] or D.line,5)

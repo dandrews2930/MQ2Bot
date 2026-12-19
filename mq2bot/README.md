@@ -1,4 +1,4 @@
-# MQ2Bot 2.4.8
+# MQ2Bot 2.4.9
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -142,7 +142,7 @@ Open **Bot Auto** under **Party** to build an independent list of spells, discip
 
 Spell and discipline cooldowns use the client recast estimate. AA cooldowns default to 60 seconds because the player client cannot confirm another bot's AA cooldown; edit that value to match your server. The EQEmu `^cast` command does not provide an acceptance result, so timers are send-time estimates. If the AA picker does not contain a bot class's ability, use **Add an AA by ID** with that AA's EQEmu ID.
 
-The **Burn sequence** is a separate manual queue. Add actions from the search results to **Burn**, arrange them in order, and set **Wait after (s)** on any action that needs a pause before the next one. **Trigger Burn** or `/mq2bot burn` starts the queue against your current target while you are in combat. **Require named target** is on by default. The sequence checks that the target stays the same and alive, and stops if the target changes or dies, or you change zones. For example, set a Berserker disc's wait to 40 seconds to give it time to finish before the next Berserker action is sent. You can make an in-game hotkey that runs `/mq2bot burn`.
+The **Burn sequence** is a separate manual queue. Add actions from the search results to **Burn**, arrange them in order, and set **Wait after (s)** on any action that needs a pause before the next one. Click **Trigger Burn**, the **Burn** button on the Orders HUD, or run `/mq2bot burn` to start the queue against your current target while you are in combat. **Require named target** is on by default. The sequence checks that the target stays the same and alive, and stops if the target changes or dies, or you change zones. For example, set a Berserker disc's wait to 40 seconds to give it time to finish before the next Berserker action is sent. You can make an in-game hotkey that runs `/mq2bot burn`.
 
 ## Boss Farm
 
