@@ -1,4 +1,4 @@
-# MQ2Bot 2.4.9
+# MQ2Bot 2.4.11
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -138,11 +138,13 @@ Rotation spells support offensive, beneficial self and group casts. The rotation
 
 ## Bot Auto
 
-Open **Bot Auto** under **Party** to build an independent list of spells, disciplines and activated AAs for your EQEmu bots. Choose a recipient class, one bot or all spawned bots for each action, then enable **Bot Auto** and click **Save Bot Auto**. It watches your character's combat state while MQ2Bot is loaded and sends one ready bot cast at a time when you have a living NPC targeted. It works with the main controller stopped and does not start combat, acquire targets or make your character attack.
+Open **Bot Auto** under **Party** to build an independent list of spells, disciplines and activated AAs for your EQEmu bots. Choose a recipient class, one bot or all spawned bots for each action, then enable **Bot Auto** and click **Save Bot Auto**. In combat, it runs the full list once per NPC target: MQ2Bot switches your target to yourself, sends the orders, then targets the NPC again. It works with the main controller stopped and does not start combat or make your character attack.
 
-Spell and discipline cooldowns use the client recast estimate. AA cooldowns default to 60 seconds because the player client cannot confirm another bot's AA cooldown; edit that value to match your server. The EQEmu `^cast` command does not provide an acceptance result, so timers are send-time estimates. If the AA picker does not contain a bot class's ability, use **Add an AA by ID** with that AA's EQEmu ID.
+Quick Burn sends list entries at 250 ms intervals. EQEmu checks the bot's ability readiness when each command arrives, but does not return an acceptance result. If the AA picker does not contain a bot class's ability, use **Add an AA by ID** with that AA's EQEmu ID.
 
 The **Burn sequence** is a separate manual queue. Add actions from the search results to **Burn**, arrange them in order, and set **Wait after (s)** on any action that needs a pause before the next one. Click **Trigger Burn**, the **Burn** button on the Orders HUD, or run `/mq2bot burn` to start the queue against your current target while you are in combat. **Require named target** is on by default. The sequence checks that the target stays the same and alive, and stops if the target changes or dies, or you change zones. For example, set a Berserker disc's wait to 40 seconds to give it time to finish before the next Berserker action is sent. You can make an in-game hotkey that runs `/mq2bot burn`.
+
+**Quick Burn** immediately repeats the Bot Auto list, even if it has already run on that target. It also switches to your character before sending the orders, then retargets the NPC. Click **Quick Burn** beside **Burn** on the compact Orders HUD or use `/mq2bot quickburn` (also `/mq2bot quick burn`). The target must be a living NPC and you must be in combat.
 
 ## Boss Farm
 

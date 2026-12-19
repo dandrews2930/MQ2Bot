@@ -124,6 +124,9 @@ local function handleCommand(...)
     elseif sub == 'burn' then
         local ok,message=Keys.triggerBurn(State,cfg)
         if not ok then State.addLog('warn',message) end
+    elseif sub == 'quickburn' or (sub=='quick' and (args[2] or ''):lower()=='burn') then
+        local ok,message=Keys.triggerQuickBurn(State,cfg)
+        if not ok then State.addLog('warn',message) end
     elseif sub == 'radar' then
         UI.openRadar(State,cfg)
     elseif sub == 'classic' or sub == 'moonlit' then

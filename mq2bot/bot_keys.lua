@@ -370,7 +370,125 @@ local function send(state,cfg,now)
     end
 end
 
+local function beginAutoBatch(state,cfg,targetID,manual)
+    local auto=cfg.botKeys and cfg.botKeys.auto
+    if not auto or type(auto.pins)~='table' or #auto.pins==0 then
+        state.botAutoStatus='Add actions to Bot Auto first.'
+        return false,state.botAutoStatus
+    end
+    if state.botAutoJob or state.botBurn or state.keyJob then
+        state.botAutoStatus='Finish the current bot command first.'
+        return false,state.botAutoStatus
+    end
+    local me,target=T.Me,T.Target
+    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or me.Dead() or me.Hovering()
+        or not cfg.profile or cfg.profile~=Config.identity() then
+        state.botAutoStatus='Quick Burn requires the active character in game.'
+        return false,state.botAutoStatus
+    end
+    targetID=targetID or tonumber(target.ID()) or 0
+    if targetID<=0 or (tonumber(target.ID()) or 0)~=targetID or target.Type()~='NPC'
+        or target.Dead()~=false then
+        state.botAutoStatus='Target a living NPC before using Bot Auto.'
+        return false,state.botAutoStatus
+    end
+    if me.Combat()~=true and me.CombatState()~='COMBAT' then
+        state.botAutoStatus='Enter combat before using Bot Auto.'
+        return false,state.botAutoStatus
+    end
+    local pins={}
+    for i,pin in ipairs(auto.pins) do pins[i]=pin end
+    local zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance())
+    if state.botAutoSeenZone~=zone then state.botAutoSeenZone,state.botAutoSeen=zone,{} end
+    state.botAutoSeen=state.botAutoSeen or {}
+    local name=target.CleanName() or ''
+    state.botAutoJob={phase='self',pins=pins,index=1,nextAt=mq.gettime(),target=targetID,
+        targetName=name,me=tonumber(me.ID()),zone=zone,profile=cfg.profile,manual=manual==true}
+    mq.cmdf('/target id %d',tonumber(me.ID()))
+    state.botAutoStatus='Targeting yourself for '..(manual and 'Quick Burn' or 'Bot Auto')
+    return true,state.botAutoStatus
+end
+
+function M.triggerQuickBurn(state,cfg)
+    if state.botAutoJob then return false,'Bot Auto is already running.' end
+    return beginAutoBatch(state,cfg,nil,true)
+end
+
+local function runAutoBatch(state,cfg,now)
+    local job=state.botAutoJob
+    if not job then return false end
+    local me,target=T.Me,T.Target
+    local zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance())
+    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or me.Dead() or me.Hovering()
+        or Config.identity()~=job.profile or cfg.profile~=job.profile or zone~=job.zone then
+        if job.index==1 then state.botAutoSeen[job.target]=nil end
+        state.botAutoJob=nil
+        state.botAutoStatus='Stopped: character or zone changed.'
+        return true
+    end
+    local targetID=tonumber(target.ID()) or 0
+    if job.phase=='self' then
+        if targetID==job.me then
+            job.phase='send'
+            job.nextAt=now
+            state.botAutoSeen[job.target]=job.targetName
+        elseif targetID~=0 and targetID~=job.target then
+            state.botAutoJob=nil
+            state.botAutoStatus='Stopped: target changed before Bot Auto started.'
+            return true
+        elseif now-job.nextAt>3000 then
+            state.botAutoJob=nil
+            state.botAutoStatus='Stopped: could not target yourself.'
+            return true
+        else return true end
+    elseif job.phase=='send' and targetID~=job.me then
+        state.botAutoJob=nil
+        state.botAutoStatus='Stopped: target changed while sending Bot Auto.'
+        return true
+    elseif job.phase=='retarget' then
+        if targetID==job.target then
+            state.botAutoJob=nil
+            state.botAutoStatus=job.manual and 'Quick Burn complete.' or 'Bot Auto complete for this target.'
+        elseif targetID~=0 and targetID~=job.me then
+            state.botAutoJob=nil
+            state.botAutoStatus='Finished sending; target was changed manually.'
+        elseif now-job.nextAt>3000 then
+            state.botAutoJob=nil
+            state.botAutoStatus='Finished sending; could not retarget the NPC.'
+        end
+        return true
+    end
+    if state.keyJob then state.botAutoStatus='Waiting for the current bot order' return true end
+    if now<job.nextAt then return true end
+    local pin=job.pins[job.index]
+    if not pin then
+        job.phase='retarget'
+        job.nextAt=now
+        mq.cmdf('/target id %d',job.target)
+        state.botAutoStatus='Retargeting NPC'
+        return true
+    end
+    local selector=M.recipient(pin.who)
+    local id
+    if pin.aa then id=type(pin.id)=='number' and pin.id>0 and pin.id%1==0 and pin.id
+    else id=verify(pin) end
+    if not selector or not id then
+        job.index=job.index+1 -- Skip invalid rows without abandoning the remaining actions.
+        job.nextAt=now+100
+        state.botAutoStatus='Skipping unavailable action '..(pin.name or '?')
+        return true
+    end
+    if (tonumber(T.Target.ID()) or 0)~=job.me then return true end
+    mq.cmd('/say ^'..(pin.aa and 'cast aa ' or 'cast spellid ')..id..' '..selector)
+    state.botAutoSeen[job.target]=job.targetName
+    job.index=job.index+1
+    job.nextAt=now+250
+    state.botAutoStatus='Sent '..pin.name
+    return true
+end
+
 local function autoUse(state,cfg,now)
+    if state.botAutoJob then runAutoBatch(state,cfg,now) return end
     local auto=cfg.botKeys and cfg.botKeys.auto
     if not auto or not auto.enabled or type(auto.pins)~='table' or #auto.pins==0 then state.botAutoStatus='Off' return end
     local me=T.Me
@@ -384,38 +502,20 @@ local function autoUse(state,cfg,now)
         state.botAutoStatus='Waiting for a living NPC target'
         return
     end
-    local runtime=state.botAuto
-    if not runtime then runtime={nextAt=0,cursor=1} state.botAuto=runtime end
-    if now<runtime.nextAt then return end
-    for offset=0,#auto.pins-1 do
-        local index=(runtime.cursor+offset-1)%#auto.pins+1
-        local pin=auto.pins[index]
-        local left=M.cooldown(state,pin,now)
-        if not left or left<=0 then
-            local selector=M.recipient(pin.who)
-            local id
-            if pin.aa then
-                id=type(pin.id)=='number' and pin.id>0 and pin.id%1==0 and pin.id
-            else id=verify(pin) end
-            if selector and id then
-                local current=tonumber(T.Target.ID()) or 0
-                if current~=targetID or T.Target.Type()~='NPC' or T.Target.Dead()~=false then return end
-                mq.cmd('/say ^'..(pin.aa and 'cast aa ' or 'cast spellid ')..id..' '..selector)
-                startTimer(state,pin,id,now)
-                runtime.cursor=index%#auto.pins+1
-                runtime.nextAt=now+500
-                state.botAutoStatus='Requested '..pin.name
-                return
-            end
-        end
+    local zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance())
+    if state.botAutoSeenZone~=zone then state.botAutoSeenZone,state.botAutoSeen=zone,{} end
+    state.botAutoSeen=state.botAutoSeen or {}
+    local targetName=target.CleanName() or ''
+    if state.botAutoSeen[targetID]==targetName then
+        state.botAutoStatus='Already used on this target; use Quick Burn to repeat.'
+        return
     end
-    state.botAutoStatus='Waiting for actions to be ready'
-    runtime.nextAt=now+250
+    beginAutoBatch(state,cfg,targetID,false)
 end
 
 function M.triggerBurn(state,cfg)
     local burn=cfg.botKeys and cfg.botKeys.burn
-    if state.botBurn then return false,'A Burn sequence is already running.' end
+    if state.botBurn or state.botAutoJob then return false,'Finish the current bot ability sequence first.' end
     if not burn or type(burn.pins)~='table' or #burn.pins==0 then
         state.botBurnStatus='Add actions to the Burn list first.'
         return false,state.botBurnStatus
@@ -558,7 +658,7 @@ function M.reset(state)
     aaCatalog=nil
     state.keyJob,state.botSearch,state.keyStatus=nil,nil,nil
     state.keyTimers=setmetatable({},{__mode='k'})
-    state.botAuto=nil
+    state.botAuto,state.botAutoJob,state.botAutoSeen=nil,nil,nil
     state.botBurn,state.botBurnStatus=nil,'Off'
 end
 local function addResult(q,key)

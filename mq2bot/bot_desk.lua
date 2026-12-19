@@ -50,7 +50,8 @@ local function notify(s)
 end
 local controls={
     {'Attack','attack','Combat',0xf18a84},{'Summon','summon','Bots',0x78c7ff},{'Guard','guard','shield',0x86e3c4,'follow'},
-    {'Hold','hold','Pause',0xf6c57e,'release'},{'Burn','burn','AA',0xf0bd70},{'Auras','auras','Buffs',0xc5abff},
+    {'Hold','hold','Pause',0xf6c57e,'release'},{'Burn','burn','AA',0xf0bd70},
+    {'Quick Burn','quickburn','AA',0xffa94d},{'Auras','auras','Buffs',0xc5abff},
 }
 local function timerText(ms)
     if ms<=0 then return 'Ready' end
@@ -70,10 +71,12 @@ local function orders(s,cfg,width,compact)
         local bx=x+(i-1)*step
         local id=v[2]
         local tip=v[1]..'  /  '..(id=='burn' and (s.botBurnStatus or 'Run the saved Burn sequence on the current named target')
+            or id=='quickburn' and (s.botAutoStatus or 'Target yourself, send Bot Auto actions, then restore the NPC target')
             or (target or 'Select a recipient'))
         if v[5] then tip=tip..'  /  Right-click to clear '..id end
         if id=='auras' then tip=tip..'  /  '..keys.auras[1].name..' + '..keys.auras[2].name end
         if id=='burn' then tip=tip..'  /  Click to start; click again to cancel. Hotkey: /mq2bot burn' end
+        if id=='quickburn' then tip=tip..'  /  Reissue all Bot Auto actions now. Hotkey: /mq2bot quickburn' end
         local click,hot=D.hit('order_'..id,bx,y,step-gap,47,tip)
         if click and id=='burn' then
             if s.botBurn then Keys.cancelBurn(s,'Burn cancelled by user.')
@@ -81,6 +84,9 @@ local function orders(s,cfg,width,compact)
                 local ok,msg=Keys.triggerBurn(s,cfg)
                 if not ok then s.keyStatus=msg s.keyUntil=mq.gettime()+4000 end
             end
+        elseif click and id=='quickburn' then
+            local ok,msg=Keys.triggerQuickBurn(s,cfg)
+            if not ok then s.keyStatus=msg s.keyUntil=mq.gettime()+4000 end
         elseif click then Keys.request(s,cfg,id,ui.who)
         elseif hot and v[5] and I.IsItemClicked(1) then Keys.request(s,cfg,v[5],ui.who) end
         D.box(bx,y,step-gap,47,hot and D.hover or D.panel,5)
@@ -156,11 +162,11 @@ function M.bar(s,cfg)
             I.SameLine()
             if I.Button(ui.pageKeys..'/'..pages..' >') then ui.pageKeys=ui.pageKeys%pages+1 end
         end
-        orders(s,cfg,406,true)
+        orders(s,cfg,492,true)
         local x,y=D.canvas()
         D.text(x,y+8,notify(s) or (#cfg.botKeys.pins==0 and '+ Key adds a spell or disc. Right-click Guard or Hold to clear.'
-            or 'Top row uses the selector. Edit opens your saved buttons.'),D.muted,12,406)
-        D.finish(x,y,406,16)
+            or 'Top row uses the selector. Edit opens your saved buttons.'),D.muted,12,492)
+        D.finish(x,y,492,16)
     end
     I.End()
     I.PopStyleVar(2)
@@ -419,7 +425,7 @@ local function spellPage(s,cfg,autoMode)
         I.TextDisabled('%s',s.botAutoStatus or 'Waiting for combat')
         I.SameLine()
         if I.SmallButton('Save Bot Auto') then save(s) end
-        I.TextWrapped('When your character is in combat with a living NPC targeted, MQ2Bot sends one ready action at a time to the selected bots. This runs while the main controller is stopped. Disc and spell cooldowns use the client recast estimate. AA cooldowns default to 60 seconds and need a manual override if your server differs.')
+        I.TextWrapped('Once per NPC target in combat, MQ2Bot targets you, sends the full action list to the selected bots, then retargets the NPC. This also works while the main controller is stopped. Use Quick Burn on the Orders HUD or /mq2bot quickburn to repeat the list on demand.')
         I.SeparatorText('Automatic actions')
         auto.pins=auto.pins or {}
         for i,p in ipairs(auto.pins) do
@@ -433,12 +439,8 @@ local function spellPage(s,cfg,autoMode)
             local _,who=Keys.recipient(p.who)
             I.Text('%s  /  %s  /  %s',p.name,who or 'Choose recipient',p.aa and 'AA' or p.disc and 'Disc' or 'Spell')
             I.SameLine()
-            local base=math.ceil((Keys.recast(p,p.id) or 0)/1000)
-            local cd,changed=I.InputInt('Cooldown##auto',p.cooldown==nil and base or p.cooldown)
-            if changed then p.cooldown=math.max(0,math.min(86400,cd)) save(s) end
             I.PopID()
         end
-        I.TextDisabled('Set cooldown to 0 to retry every half second. The EQEmu command does not report whether a bot accepted the cast.')
         I.SeparatorText('Burn sequence')
         local burn=cfg.botKeys.burn
         burn.pins=burn.pins or {}
