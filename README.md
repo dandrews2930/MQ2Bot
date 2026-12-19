@@ -1,6 +1,8 @@
-# MQ2Bot 2.4.0
+# MQ2Bot 2.4.1
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.4.1** · [Hotkey cooldowns](mq2bot/README.md#hotkey-cooldowns) show a countdown, progress bar and green **Ready** on saved spell and discipline buttons. Adjust a timer in **Bots → Orders** or right-click a button to clear its estimate.
 
 **New in 2.4.0** · [Repeat routes](mq2bot/README.md#repeat-routes) in Boss Farm use Raid Timers after the first circuit. Wait in Nexus until a selected boss is up, due or ready for a recheck. Open **Show respawn schedule** to see each countdown. Bosses without a timer get a configurable 15-minute recheck.
 

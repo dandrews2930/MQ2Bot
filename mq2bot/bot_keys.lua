@@ -38,6 +38,48 @@ local function verify(entry)
     if name~=entry.name then _,name,id=spell(entry.name) end
     if name==entry.name then return id end
 end
+
+-- EQEmu orders give us a send time, not a per-bot cast acknowledgement.
+-- MQ returns the client's base RecastTime in milliseconds, including
+-- fractional seconds. Missing data must never prevent sending an order.
+function M.recast(pin,id)
+    if pin.kind=='custom' and type(pin.command)=='string' then
+        id=tonumber((pin.command:lower()..' '):match('^%^cast%s+spellid%s+(%d+)%s'))
+    elseif not pin.kind then id=id or verify(pin) end
+    if not id then return end
+    local ok,ms=pcall(function() return tonumber(T.Spell(id).RecastTime()) end)
+    if ok and ms and ms>0 then return ms end
+end
+
+local function duration(pin,id)
+    if pin.cooldown==nil then return M.recast(pin,id) end
+    local seconds=tonumber(pin.cooldown)
+    if seconds and seconds>0 and seconds<=86400 then return seconds*1000 end
+end
+
+-- Keyed by the saved button itself, so reordering never moves a running
+-- timer to another command. The active clocks stay out of saved profiles.
+function M.cooldown(state,pin,now)
+    local timer=state.keyTimers[pin]
+    if timer then return math.max(0,timer.start+timer.ms-now),timer.ms end
+end
+
+function M.setCooldown(state,pin,seconds)
+    pin.cooldown=seconds
+    local timer=state.keyTimers[pin]
+    if timer then
+        local ms=duration(pin)
+        if ms then timer.ms=ms else state.keyTimers[pin]=nil end
+    end
+end
+
+local function startTimer(state,pin,id,now)
+    -- Allow retrying a rejected cast without extending a running timer.
+    if (M.cooldown(state,pin,now) or 0)>0 then return end
+    local ms=duration(pin,id)
+    if ms then state.keyTimers[pin]={start=now,ms=ms} end
+end
+
 function M.pin(keys,entry,who,label)
     local arg=M.recipient(who)
     if not arg or not entry or not entry.name or not entry.id then return nil,'Choose a spell and a valid recipient.' end
@@ -100,6 +142,7 @@ function M.saveButton(keys,draft,slot)
         end
     end
     local p={kind=draft.kind,name=title,label=label~='' and label or title,autoLabel=label==''}
+    if slot then p.cooldown=pins[slot].cooldown end
     if p.kind=='heals' then
         local w=draft.who
         p.who={mode=w.mode,class=w.class,name=w.name}
@@ -142,7 +185,7 @@ function M.request(state,cfg,action,who)
     if pin and not lines then entries={pin}
     elseif action=='auras' then entries=cfg.botKeys.auras end
     local now=mq.gettime()
-    state.keyJob={action=action,entries=entries,lines=lines,selector=selector,label=label,zone=state.zoneKey,
+    state.keyJob={action=action,pin=pin,entries=entries,lines=lines,selector=selector,label=label,zone=state.zoneKey,
         custom=pin and pin.kind=='custom',heals=pin and pin.kind=='heals',
         target=target,at=now,expires=now+1800,profile=cfg.profile}
     return true
@@ -173,6 +216,7 @@ local function send(state,cfg,now)
                     state.keyJob=nil notice(state,'Spell changed or missing. Check the button in Spells.') return
                 end
                 job.lines[i]='cast spellid '..id..' '..job.selector
+                if job.pin then job.spellID=id end
             end
         else
             job.lines[1]=M.actions[job.action]..' '..job.selector
@@ -182,6 +226,10 @@ local function send(state,cfg,now)
     local cmd=table.remove(job.lines,1)
     if not cmd then state.keyJob=nil notice(state,'Choose an aura first.') return end
     mq.cmd('/say ^'..cmd)
+    if job.pin then
+        startTimer(state,job.pin,job.spellID,now)
+        job.pin=nil -- one clock even for a multi-line heal preset
+    end
     notice(state,'Sent ^'..cmd)
     if #job.lines==0 then state.keyJob=nil else job.at=now+100 end
 end
@@ -196,6 +244,7 @@ function M.reset(state)
     closeFile()
     if catalog and not catalog.ready then catalog=nil end
     state.keyJob,state.botSearch,state.keyStatus=nil,nil,nil
+    state.keyTimers=setmetatable({},{__mode='k'})
 end
 local function addResult(q,key)
     local s,name,id=spell(key)

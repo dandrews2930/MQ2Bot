@@ -52,9 +52,16 @@ local controls={
     {'Attack','attack','Combat',0xf18a84},{'Summon','summon','Bots',0x78c7ff},{'Guard','guard','shield',0x86e3c4,'follow'},
     {'Hold','hold','Pause',0xf6c57e,'release'},{'Auras','auras','Buffs',0xc5abff},
 }
+local function timerText(ms)
+    if ms<=0 then return 'Ready' end
+    local n=math.ceil(ms/1000)
+    if n>=3600 then return ('%d:%02d:%02d'):format(math.floor(n/3600),math.floor(n/60)%60,n%60) end
+    return ('%d:%02d'):format(math.floor(n/60),n%60)
+end
 local function orders(s,cfg,width,compact)
     local x,y,w=D.canvas()
     local keys=cfg.botKeys
+    local now=mq.gettime()
     w=width or w
     local gap=5
     local step=(w+gap)/5
@@ -89,16 +96,31 @@ local function orders(s,cfg,width,compact)
             scope=target
             tip=lines and ('^'..table.concat(lines,'\n^')) or msg
         else tip=pin.name..'  /  '..(scope or '?')..'  /  ID '..pin.id end
+        local left,total=Keys.cooldown(s,pin,now)
+        if left then
+            tip=tip..'\nEstimated cooldown  '..timerText(left)..'  /  '..timerText(total)
+                ..'\nRight-click to clear the timer. Left-click still sends the order.'
+        end
         tip=tip..'\n/mq2bot key '..i
         local click,hot=D.hit('fire_'..i,bx,by,cell-gap,40,tip)
-        if click then Keys.request(s,cfg,i) end
+        if click then Keys.request(s,cfg,i)
+        elseif hot and left and I.IsItemClicked(1) then s.keyTimers[pin],left=nil,nil end
         D.box(bx,by,cell-gap,40,hot and D.sel or D.panel,5)
         D.border(bx,by,cell-gap,40,hot and D.gold or D.line,5)
         if pin.kind=='heals' then D.jewel('shield',bx+6,by+7,26,D.green)
         elseif pin.kind=='custom' then D.jewel('Bots',bx+6,by+7,26,D.blue)
         else D.jewel(pin.disc and 'Disc' or 'Spell',bx+6,by+7,26,pin.disc and D.amber or 0xc8aaff) end
         D.text(bx+38,by+12,pin.label,D.ink,13,cell-48)
-        D.text(bx+38,by+28,scope or 'Invalid',D.gold,12,cell-48)
+        local room=cell-48
+        if left then
+            local text=timerText(left)
+            local color=left>0 and D.amber or D.green
+            D.text(bx+38,by+27,text,color,12,room,'right')
+            room=room-D.width(text,12)-5
+            D.box(bx+5,by+36,cell-gap-10,2,D.line,1)
+            D.box(bx+5,by+36,(cell-gap-10)*(1-left/total),2,color,1)
+        end
+        D.text(bx+38,by+27,scope or 'Invalid',D.gold,12,room)
         height=by-y+40
     end
     D.finish(x,y,w,height)
@@ -227,6 +249,32 @@ local function hotkeys(s,cfg)
         end
     end
 end
+local function savedKey(s,p,i)
+    if I.SmallButton('Timer') then
+        if ui.timer and ui.timer.pin==p then ui.timer=nil
+        else
+            local ms=Keys.recast(p)
+            ui.timer={pin=p,base=ms,seconds=p.cooldown or math.ceil((ms or 0)/1000)}
+        end
+    end
+    I.SameLine()
+    local cd=p.cooldown and (p.cooldown==0 and '   /   Timer off' or '   /   '..p.cooldown..'s') or ''
+    I.TextWrapped('%d   %s   /   %s   /   %s%s',i,p.label,label(p.who),p.command or p.name,cd)
+    local edit=ui.timer
+    if not edit or edit.pin~=p then return end
+    I.TextWrapped('Cooldown estimate from send time. Client recast %s. Set seconds to 0 to turn it off.',
+        edit.base and timerText(edit.base) or 'unavailable')
+    I.SetNextItemWidth(125)
+    edit.seconds=math.max(0,math.min(86400,(I.InputInt('Seconds',edit.seconds))))
+    I.SameLine()
+    local manual=I.SmallButton('Save timer')
+    I.SameLine()
+    if I.SmallButton('Use automatic') or manual then
+        Keys.setCooldown(s,p,manual and edit.seconds or nil)
+        ui.timer=nil
+        save(s)
+    end
+end
 local function commandPage(s,cfg)
     local keys=cfg.botKeys
     I.Text('Send orders to')
@@ -248,6 +296,7 @@ local function commandPage(s,cfg)
     if #keys.pins==0 then
         I.TextWrapped('Open Spells and search for Cleaving Rage. Pick Berserker and add it to the bar. You can close the main window while the compact bar stays open.')
     else
+        I.TextWrapped('Spell and disc timers use the client recast. Click Timer to override a cooldown or add one to a custom button.')
         for i,p in ipairs(keys.pins) do
             I.PushID(i)
             local changed
@@ -255,13 +304,13 @@ local function commandPage(s,cfg)
             I.SameLine()
             if I.SmallButton('Down') and i<#keys.pins then keys.pins[i],keys.pins[i+1]=keys.pins[i+1],p changed=true end
             I.SameLine()
-            if I.SmallButton('Remove') then table.remove(keys.pins,i) changed=true end
+            if I.SmallButton('Remove') then table.remove(keys.pins,i) ui.timer=nil changed=true end
             if p.kind then
                 I.SameLine()
                 if I.SmallButton('Edit##order') then editKey(p) end
             end
             I.SameLine()
-            I.TextWrapped('%d   %s   /   %s   /   %s',i,p.label,label(p.who),p.command or p.name)
+            savedKey(s,p,i)
             I.PopID()
             if changed then save(s) break end
         end

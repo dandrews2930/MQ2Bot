@@ -1,4 +1,4 @@
-# MQ2Bot 2.4.0
+# MQ2Bot 2.4.1
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -297,6 +297,14 @@ Manual buttons send a command when clicked, even if the controller is idle or au
 You can store 18 buttons. The compact bar shows six per page. **Orders** lets you reorder or remove buttons. An EQ social can run `/mq2bot key 1` to activate the first saved button. Changing the order also changes button numbers.
 
 The picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. If the file is unavailable, try the complete name. The picker can show spells the bot has not learned. Your server decides which [forced casts](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_cast.cpp) are available. The command status reports a request, not a successful cast.
+
+### Hotkey cooldowns
+
+Saved spells, disciplines and custom `^cast spellid` buttons use the client's base recast time automatically. When MQ2Bot sends an order from the compact bar, **Bots → Orders** or `/mq2bot key`, the button shows a countdown and a progress bar. Green **Ready** means that the estimated cooldown has elapsed. The server can reject a cast or apply different reuse times to individual bots.
+
+- **Retry or clear.** Clicking again sends another order and keeps the original countdown running. Right-click the button to clear its timer without sending a command. The next use starts a fresh countdown.
+- **Adjust a timer.** Open **Bots → Orders → Saved hotkeys** and click **Timer** next to a button. Enter seconds and click **Save timer**. Zero disables the timer. **Use automatic** restores the client recast. You can also set a timer for a heal preset or another custom command that has no automatic recast.
+- **Switch pages or zones.** The timer stays with its saved button, including when you reorder the list. Each button tracks its own recipients. Reloading MQ2Bot or switching profiles clears active countdowns and keeps saved timer settings.
 
 ### Heal presets and custom commands
 
