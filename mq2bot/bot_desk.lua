@@ -5,6 +5,7 @@ local D=require('moon_skin')
 local Moon=require('moon_shell')
 local Panels=require('panels')
 local Keys=require('bot_keys')
+local BotBuffs=require('bot_buffs')
 local Raid=require('raid_tools')
 local Data=require('bot_data')
 local GearView=require('gear_view')
@@ -469,6 +470,8 @@ local function buffEditor(s,p)
     I.SetNextItemWidth(210)
     local effect,edited=I.InputTextWithHint('Effect on you',p.name,p.effect or p.name)
     if edited then p.effect=effect save(s) end
+    local alternate=BotBuffs.auraEffect(p)
+    if alternate then I.TextWrapped('Also checks for %s in Buffs and Songs.',alternate) end
     if p.target=='bot' then
         I.SetNextItemWidth(175)
         local name,changed=I.InputTextWithHint('Bot to target','Exact bot name',p.targetName or '')
@@ -525,7 +528,7 @@ local function actionList(s,cfg,list,burn,buff)
             local status=p.enabled==false and 'Disabled' or not cfg.botKeys.buffs.enabled and 'Off'
                 or row and row.status or 'Waiting'
             if status=='Cooldown' and left then status=status..' '..timerText(left) end
-            I.TextWrapped('%s   /   %s',status,p.effect or p.name)
+            I.TextWrapped('%s   /   %s',status,row and row.matched or p.effect or p.name)
             buffEditor(s,p)
             I.Separator()
         else

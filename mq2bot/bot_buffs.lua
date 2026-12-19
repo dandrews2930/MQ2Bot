@@ -41,6 +41,17 @@ local function window(effect)
     if id(T.Me.Song(key))>0 then return 'Song' end
 end
 
+-- Saved rows initially watch the cast name. Some auras instead put a
+-- separate "Effect" spell on the player. Keep custom names exact.
+function M.auraEffect(p)
+    local name=p.name
+    if type(name)~='string' or (p.effect and p.effect~=name) then return end
+    local lower=name:lower()
+    if not lower:find('%f[%a]aura%f[%A]') or lower:find('%f[%a]effect%f[%A]') then return end
+    local base,rank=name:match('^(.-)( [Rr][Kk]%. *[IVX]+)$')
+    return (base or name)..' Effect'..(rank or '')
+end
+
 local function named(name,keys)
     if not keys.valid(name) then return end
     local u=T.Spawn('= '..name)
@@ -54,11 +65,17 @@ local function destination(p,keys)
 end
 
 local function check(s,p,row,now,keys)
+    row.matched=nil
     if p.enabled==false then return 'Off' end
     local effect=p.effect or p.name
     if type(effect)~='string' or not effect:find('%a') or #effect>120 then return 'Set effect name' end
     local active=window(effect)
+    if not active then
+        local alternate=M.auraEffect(p)
+        if alternate then effect,active=alternate,window(alternate) end
+    end
     if active then
+        row.matched=effect
         row.retry,row.delay=nil,nil
         return 'Active in '..active
     end

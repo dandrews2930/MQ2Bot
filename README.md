@@ -1,6 +1,8 @@
-# MQ2Bot 2.5.1
+# MQ2Bot 2.5.2
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Fixed in 2.5.2** · Bot Auto recognizes the separate effects for Bloodlust Aura, Champion's Aura and other auras in both Buffs and Songs. Existing rows work without editing. Custom effect names still take precedence.
 
 **New in 2.5.1** · [Bot Auto → Buffs](mq2bot/README.md#maintain-short-buffs) watches your Buff and Song windows for short effects such as Cry Havoc and Thief's Eyes. When one is missing, MQ2Bot targets you or a named bot, sends the order and restores your previous target. Turn it on per character.
 

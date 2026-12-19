@@ -1,4 +1,4 @@
-# MQ2Bot 2.5.1
+# MQ2Bot 2.5.2
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -153,7 +153,7 @@ Open **Party → Bot Auto**. Each action has its own row. Use the checkbox to di
 1. If Cry Havoc or Thief's Eyes is already in **Automatic**, click **To buffs** on its row. This moves the action out of the once-per-NPC list, keeps its casters and cooldown, and sets the temporary target to **Self**.
 2. Otherwise, use **+ Cry Havoc** for berserkers or **+ Thief's Eyes** for rogues. For any other spell, discipline or AA, go to **Add actions**, choose who should cast under **Send to** and click **Add to Buffs**.
 3. Choose **Self** or a named bot in the row's target dropdown. You can pick a name from your roster or enter the exact name. The class or name beside the ability identifies the bots receiving the order.
-4. If the effect has a different name from the ability, select **Edit** and enter its exact name under **Effect on you**. You can also override the cooldown here.
+4. For auras, the default checks both the cast name and the separate effect name. For example, **Champion's Aura** also matches **Champion's Aura Effect** in Buffs or Songs. This works for saved rows too. The status shows the name it found. For a custom effect, select **Edit** and enter its exact name under **Effect on you**. Entering the original ability name restores automatic matching. You can also override the cooldown here.
 
 MQ2Bot checks both of **your** effect windows, including when the temporary target is a bot. An active effect shows **Active in Buff** or **Active in Song**. For a missing effect, MQ2Bot checks the cooldown, confirms the target and checks the effect again before sending the order. It restores the previous target if still valid or clears its temporary selection if you had no target. A new target you select takes priority.
 
