@@ -1,6 +1,8 @@
-# MQ2Bot 2.3.4
+# MQ2Bot 2.4.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.4.0** · [Repeat routes](mq2bot/README.md#repeat-routes) in Boss Farm use Raid Timers after the first circuit. Wait in Nexus until a selected boss is up, due or ready for a recheck. Open **Show respawn schedule** to see each countdown. Bosses without a timer get a configurable 15-minute recheck.
 
 **New in 2.3.4** · [Scan and equip](mq2bot/README.md#bag-upgrades) skips bots whose old gear would return a lore item you already own. If the server cancels a trade for that reason, MQ2Bot verifies the cancellation and tries the next eligible bot. If no bot qualifies, the upgrade stays in your bags.
 
@@ -26,7 +28,7 @@ A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot gr
 
 **Short on screen space?** Open [Settings → Appearance](mq2bot/README.md#window-size-and-opacity) to pick a corner and scale, set opacity or enable fade when the mouse leaves. Try **40%** for a 320 × 240 corner window and click **Save settings**.
 
-[Raid Timers](mq2bot/README.md#raid-timers) shows Deletar's live boss sightings, respawn countdowns, local times and sleeping zones. Run `/mq2bot timers` to search or star bosses for your watchlist. It works with Boss Farm off and only checks the public feeds while the tab is open.
+[Raid Timers](mq2bot/README.md#raid-timers) shows Deletar's live boss sightings, respawn countdowns, local times and sleeping zones. Run `/mq2bot timers` to search or star bosses for your watchlist. The tab works with Boss Farm off. The public feeds refresh while the tab is open or a repeat route is running.
 
 **New in 1.9.0** · [Boss Farm](mq2bot/README.md#boss-farm) has its own tab. Plan an ordered route, choose bosses in each zone, skip zones with players outside the raid and return through Nexus. Optional auto-equip checks your own live raid bots for compatible empty slots and verifies each give. Unmatched equipment stays in your bags. Use `/mq2bot farm` to configure it. The mode starts disabled and requires **Start route**.
 

@@ -1,4 +1,4 @@
-# MQ2Bot 2.3.4
+# MQ2Bot 2.4.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -35,7 +35,7 @@ Click **Save settings** to remember your choices for this profile, including whe
 
 ## Raid Timers
 
-Open **Raid Timers** or run `/mq2bot timers`. This read-only view of [Deletar's raid timers](https://deletar.duckdns.org/raid-timers.html) works while idle, paused or hunting. It never starts a route or selects a target. Only the open tab requests the public catalog and status feeds. Status refreshes about every 20 seconds. Your character, filters and watchlist stay local.
+Open **Raid Timers** or run `/mq2bot timers`. This read-only view of [Deletar's raid timers](https://deletar.duckdns.org/raid-timers.html) works while idle, paused or hunting. It never starts a route or selects a target. The tab and [repeat routes](#repeat-routes) share the public catalog and status feeds. Status refreshes about every 20 seconds while the tab is open or a repeat route is running. Your character, route, filters and watchlist stay local.
 
 - Search by boss, zone name, short name, expansion or NPC ID. Use **All NPCs** to include other entries in the catalog. Star a row or click **Watch** in Classic to save your current settings and pin the entry under **Watching** for this profile.
 - **Up now** means the last fresh server check saw the boss alive. **Timers** shows countdowns and local times. **Next roll** may produce a placeholder. **Due now** means the time has passed and a spawn still needs confirmation.
@@ -186,9 +186,19 @@ The route uses your rotation, readiness, emergency settings and EQEmu bot orders
 
 After a boss dies, Boss Farm remembers its corpse and clears attackers on your extended target list one at a time. The status line shows how many are on aggro. If a target dies or drops aggro, the route picks the next eligible attacker. If selection repeatedly fails for three seconds, it tries another attacker and comes back to the missed one. It waits for ignored or untargetable attackers to leave aggro before returning to the boss corpse. New waves during loot preserve the drops already collected.
 
-The route returns to the hub after the last boss in each zone. It stops after one circuit unless **Repeat route** is enabled. The repeat delay is measured in seconds at the hub. **Pause**, **Stop** and turning the mode off interrupt the route. Death pauses it. Check your position and cursor before resuming.
+The route returns to the hub after the last boss in each zone. It stops after one circuit unless **Repeat route** is enabled. **Pause**, **Stop** and turning the mode off interrupt the route. Death pauses it. Check your position and cursor before resuming.
 
 After 30 seconds idle, a running route rechecks a stalled step such as a missed port or target. It keeps your current route position and scan. Combat, gear work and the planned wait between circuits do not trigger a restart. Manual pauses, death and safety stops require your attention.
+
+### Repeat routes
+
+Enable **Repeat route** in **Boss Farm → Travel and gear**, then click **Save route**. The first circuit visits all selected zones as usual. Click **Show respawn schedule** during a run to see each selected boss and its countdown.
+
+- **Wait at hub** sets the minimum rest between circuits. If no selected boss is ready, the route stays at the hub and shows the next check. It resumes automatically, visits ready zones in route order and skips bosses still on cooldown in those zones.
+- **Raid Timers** matches the zone short name and full boss name, independently of your watchlist and filters. A fresh **Up** sighting can bring a boss back early. A respawn deadline or **Next roll** triggers an in-game check. A roll can produce a placeholder. All player, raid and target checks still apply.
+- **Recheck if no timer** defaults to 15 minutes and accepts 1 to 120 minutes. It counts from the last kill, miss or skip for each boss without a published deadline. A known deadline still applies if the zone goes to sleep or the feed becomes unavailable.
+
+The schedule belongs to the current run. Pausing keeps the schedule. Stopping clears it, so the next **Start route** begins with a full circuit. With the Raid Timers tab closed, pausing or stopping also suspends feed requests.
 
 ### Boss loot and empty slots
 

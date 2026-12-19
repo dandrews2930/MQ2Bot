@@ -3,6 +3,7 @@
 local mq=require('mq')
 local T=mq.TLO
 local Plan=require('boss_plan')
+local Schedule=require('boss_schedule')
 local Drops=require('boss_gear')
 local Config=require('config')
 local Combat=require('combat')
@@ -136,11 +137,7 @@ function M.outsiders()
     return all-raid
 end
 
--- Timers and EQ can use different word separators and apostrophes.
--- Keep full names, including numbers, so a partial match never starts a pull.
-local function key(name)
-    return Plan.clean((name or ''):gsub('[_%s]+',' '):gsub('`',"'")):lower()
-end
+local key=Plan.key
 local function matches(unit,wanted)
     local id=tonumber(unit.ID()) or 0
     if id>0 and unit.Type()=='NPC' and unit.Dead()==false and unit.Targetable()~=false
@@ -183,6 +180,31 @@ local function locate(f,name,now)
     end
     if scan.ids[wanted] then return matches(T.Spawn(scan.ids[wanted]),wanted) end
 end
+local function waitAtHub(f,now)
+    -- A timer can change while walking to the porter. Only count circuits
+    -- that actually visited a destination, and charge the hub delay once.
+    if f.visited then
+        f.lap,f.visited=f.lap+1,nil
+        f.waitUntil=now+f.plan.delay*1000
+    end
+    f.i,f.n,f.pollAt=1,1,now
+    phase(f,'wait','Waiting at hub for next circuit',now)
+end
+
+local function wait(f,now)
+    if now<f.pollAt then return end
+    f.pollAt=now+1000
+    local left=math.ceil((f.waitUntil-now)/1000)
+    local i,note=Schedule.pick(f,1,os.time())
+    if left>0 or not i then
+        local rest=left>0 and ('Hub wait %ds. '):format(left) or ''
+        f.note=rest..(note or 'Next zone - '..f.plan.zones[i].zone)
+        return
+    end
+    f.i=i
+    phase(f,'porter','Finding '..f.plan.porter,now)
+end
+
 local function arrive(s,f,now,here)
     if f.expected and here~=f.expected then
         if here~=f.from then return 'Unexpected zone. Expected '..f.expected..', got '..here end
@@ -209,12 +231,12 @@ local function arrive(s,f,now,here)
                 f.complete=true
                 return
             end
-            f.i,f.n,f.lap=1,1,f.lap+1
-            phase(f,'wait','Waiting at hub for next circuit',now)
+            waitAtHub(f,now)
         else
             phase(f,'porter','Finding '..f.plan.porter,now)
         end
     elseif f.plan.zones[f.i] and here==f.plan.zones[f.i].zone then
+        f.visited=true
         f.zoneReady=now+10000
         log(s,f,'Arrived in '..here)
         phase(f,'find','Checking players and bosses',now)
@@ -253,6 +275,15 @@ local function travel(f,now,where)
 end
 
 local function porter(s,f,now)
+    if f.lap>1 then
+        local i=Schedule.pick(f,f.i,os.time())
+        if not i then
+            Nav.stopMovement('porter')
+            f.porter,f.retry,f.moveAt=nil,nil,nil
+            return waitAtHub(f,now)
+        end
+        f.i=i
+    end
     if now-f.since>75000 then return 'Could not reach the porter. Check NPC name and mesh.' end
     if not peaceful(s) or windows() or cursor() then return 'Interrupted at the porter.' end
     if s.raidJob or T.Me.Casting() then return end
@@ -310,6 +341,7 @@ local function leave(s,f,now)
     phase(f,'gate','Returning to '..f.plan.hub,now)
 end
 local function nextBoss(s,f,now)
+    Schedule.checked(f,f.plan.zones[f.i].bosses[f.n],os.time())
     f.revisits,f.searchAt,f.encounter=nil,nil,nil
     f.n,f.id,f.batch,f.boss,f.fought,f.corpseAt=f.n+1,nil,nil,nil,nil,nil
     phase(f,'find','Checking next boss',now)
@@ -465,6 +497,13 @@ end
 local function find(s,f,now)
     local entry=f.plan.zones[f.i]
     local boss=entry.bosses[f.n]
+    if f.lap>1 then
+        local wall=os.time()
+        while boss and Schedule.when(f,boss,wall)>wall do
+            f.n,f.searchAt=f.n+1,nil
+            boss=entry.bosses[f.n]
+        end
+    end
     if not boss then return leave(s,f,now) end
     if not peaceful(s) or not quiet() or s.raidJob or Raid.holding(s,f.cfg,now) then return end
     local reserve=f.cfg.loot.pauseLow and f.cfg.loot.reserve or 0
@@ -504,6 +543,7 @@ local function fight(s,f,now)
     local kind=u.Type()
     if kind=='Corpse' or kind=='NPC' and u.Dead() then
         stopFight(s,f)
+        Schedule.checked(f,f.plan.zones[f.i].bosses[f.n],os.time())
         if not f.fought then
             log(s,f,'Did not engage '..f.boss..'. Skipping corpse.')
             return nextBoss(s,f,now)
@@ -595,6 +635,12 @@ local function occupied(s,f,now)
     if not f.busy then
         f.busy=true
         f.skips=f.skips+1
+        if f.plan.repeatRoute then
+            local wall=os.time()
+            for _,b in ipairs(f.plan.zones[f.i].bosses) do
+                if Schedule.when(f,b,wall)<=wall then Schedule.checked(f,b,wall) end
+            end
+        end
         log(s,f,'Player outside raid in '..zone()..'. Skipping zone.')
     end
     -- Do not begin another pull, loot click or handoff after an arrival.
@@ -629,6 +675,7 @@ function M.tick(s,cfg,now)
     if f.profile~=Config.identity() then return 'Character changed.' end
     if s.groupAction or s.groupJob or s.raidRequest or s.keyJob then return 'Finish other bot commands first.' end
     local here=zone()
+    if f.plan.repeatRoute then Schedule.sync(f,s.timers,os.time()) end
     if f.phase=='arrive' or s.zoneKey==f.zone then recoverIdle(s,f,now,here) end
     if f.phase=='arrive' then return arrive(s,f,now,here) end
     if s.zoneKey~=f.zone then return 'Unexpected zone or instance change.' end
@@ -636,12 +683,7 @@ function M.tick(s,cfg,now)
     if f.phase=='gate' then return gate(s,f,now) end
     if f.phase=='scan' and here==f.plan.hub then return scanRaid(s,f,now) end
     if f.phase=='porter' then return porter(s,f,now) end
-    if f.phase=='wait' then
-        local left=math.ceil(f.plan.delay-(now-f.since)/1000)
-        if left>0 then f.note='Next circuit in '..left..' seconds' return end
-        phase(f,'porter','Finding porter',now)
-        return
-    end
+    if f.phase=='wait' then return wait(f,now) end
     if here~=f.plan.zones[f.i].zone then return 'Destination changed.' end
     if f.busy or not f.fought or now>=(f.checkAt or 0) or f.phase~='fight' then
         local outside=M.outsiders()

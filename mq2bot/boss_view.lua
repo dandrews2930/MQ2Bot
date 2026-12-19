@@ -3,6 +3,8 @@ local T=require('mq').TLO
 local I=require('window_ui')
 local D=require('moon_skin')
 local Plan=require('boss_plan')
+local Schedule=require('boss_schedule')
+local Timers=require('raid_timers')
 local Import=require('boss_import')
 local M={}
 local ui
@@ -77,7 +79,11 @@ local function settings(p)
     I.TextWrapped('MQ2Nav approaches the porter. Allow 4 seconds after zoning. Outside players cause a return to the hub and a skip to the next zone.')
     I.TextWrapped('In Warp mode, wait 2 seconds at the boss before summoning and retargeting, then 1 second at its corpse before looting. Loot resumes after combat. A stalled route retries after 30 seconds idle.')
     p.repeatRoute=I.Checkbox('Repeat route',p.repeatRoute)
-    if p.repeatRoute then p.delay=I.SliderInt('Wait at hub',p.delay,30,3600,'%d sec') end
+    if p.repeatRoute then
+        p.delay=I.SliderInt('Wait at hub',p.delay,30,3600,'%d sec')
+        p.recheckMinutes=I.SliderInt('Recheck if no timer',p.recheckMinutes,1,120,'%d min')
+        I.TextWrapped('The first circuit checks every selected boss. After the minimum hub wait, visit only zones with a boss up, due or ready for a recheck. Repeat routes refresh Deletar Raid Timers even with the tab closed.')
+    end
     I.SeparatorText('Equipment')
     p.give=I.Checkbox('Auto-equip empty raid bot slots',p.give)
     p.noDrop=I.Checkbox('Accept no-drop boss equipment',p.noDrop)
@@ -277,6 +283,28 @@ local function route(s,p)
     I.EndChild()
 end
 
+local function schedule(f)
+    if I.SmallButton(ui.schedule and 'Hide respawn schedule' or 'Show respawn schedule') then
+        ui.schedule=not ui.schedule
+    end
+    if not ui.schedule then return end
+    local wall=os.time()
+    if not Timers.fresh(f.timerFeed,wall) then
+        I.TextWrapped('Waiting for fresh Raid Timers data. Saved deadlines and rechecks still apply.')
+    end
+    if I.BeginChild('##farm_schedule',I.vector(0,170),true) then
+        for _,z in ipairs(f.plan.zones) do
+            I.TextDisabled('%s',z.zone)
+            for _,b in ipairs(z.bosses) do
+                local at,why=Schedule.when(f,b,wall)
+                local label=at>wall and why..' in '..Schedule.remaining(at-wall) or at>0 and 'Due now' or why
+                I.TextWrapped('%s    %s',label,b.name)
+            end
+        end
+    end
+    I.EndChild()
+end
+
 function M.draw(s,cfg)
     local p,f=cfg.farm,s.farm
     summary(s,cfg)
@@ -293,12 +321,13 @@ function M.draw(s,cfg)
         local entry=f.plan.zones[f.i]
         I.SeparatorText(('Circuit %d   /   %s'):format(f.lap,f.phase:upper()))
         I.TextWrapped('%s',s.pauseReason or f.note)
-        if entry then I.Text('Destination %d / %d   %s    %s',f.i,#f.plan.zones,entry.zone,f.boss or '') end
+        if entry and f.phase~='wait' then I.Text('Destination %d / %d   %s    %s',f.i,#f.plan.zones,entry.zone,f.boss or '') end
         if f.batch and f.batch.total and f.batch.total>0 then
             local pending=f.batch.queue[1]
             I.TextWrapped('Drops checked %d / %d    %s',f.batch.checked,f.batch.total,pending and pending.name or '')
         end
         if f.request then I.TextWrapped('%s',s.gear.note) end
+        if f.plan.repeatRoute then schedule(f) end
     else
         same()
         if I.Button('Save route') then s.uiCommand='save' end

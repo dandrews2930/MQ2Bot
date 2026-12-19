@@ -51,7 +51,7 @@ function M.defaults()
         recovery = { acceptRez = true, returnCamp = false },
         areas = {},
         farm = {enabled=false,hub='nexus',porter='Nexus Wayfarer',gate="Deletar's Guiding Sigil",zones={},
-            give=false,noDrop=false,repeatRoute=false,delay=300},
+            give=false,noDrop=false,repeatRoute=false,delay=300,recheckMinutes=15},
         groups = { saved = {}, selected = '', maintain = false },
         botKeys = {open=false,pins={},auras={
             {id=8468,name="Champion's Aura"},{id=8477,name='Bloodlust Aura'},

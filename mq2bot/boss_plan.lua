@@ -15,6 +15,12 @@ function M.clean(s)
     return Rules.trim((s or ''):gsub('’',"'"))
 end
 
+-- Raid Timers and EQ can use different separators and apostrophes.
+-- Keep the full name, including numbers, for both lookup and targeting.
+function M.key(name)
+    return M.clean((name or ''):gsub('[_%s]+',' '):gsub('`',"'")):lower()
+end
+
 function M.zone(s)
     s=M.clean(s):lower()
     if #s<=48 and s:match('^[a-z][a-z0-9_]*$') then return s end
@@ -72,6 +78,7 @@ function M.build(cfg)
     end
     if #plan.zones==0 then return nil,'Check at least one zone and a boss in that zone.' end
     plan.delay=math.min(3600,math.max(30,tonumber(plan.delay) or 300))
+    plan.recheckMinutes=math.min(120,math.max(1,math.floor(tonumber(plan.recheckMinutes) or 15)))
     return plan
 end
 

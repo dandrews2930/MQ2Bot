@@ -1,5 +1,5 @@
--- Read-only Deletar timer service. Visibility, not the hunting controller,
--- drives requests. A new snapshot replaces the last one only after validation.
+-- The timer tab and running repeat routes share one read-only Deletar feed.
+-- A new snapshot replaces the last one only after validation.
 local mq=require('mq')
 local JSON=require('timer_json')
 local Drops=require('raid_drops')
@@ -231,11 +231,20 @@ local function refresh(t)
     t.nextFetch=mq.gettime()+20000
 end
 function M.tick(s,cfg,now)
+    local watching=s.engaged and not s.paused and s.farm and s.farm.plan.repeatRoute
+    if watching and not s.timers then s.timers=M.new() end
     local t=s.timers
     if not t then return end
-    if not t.seen or not s.uiOpen or now-t.seen>600 then
-        if t.task or t.loading or (t.detail and t.detail.pending) then M.stop(s) end
-        return
+    local visible=t.seen and s.uiOpen and now-t.seen<=600
+    if not visible then
+        if not watching then
+            if t.task or t.loading or (t.detail and t.detail.pending) then M.stop(s) end
+            return
+        end
+        -- Background monitoring never opens item links or loads drop lists.
+        cancelProfile(t)
+        if t.detail then t.detail.pending=nil end
+        t.view=nil
     end
     if not t.task and now>=t.nextFetch then
         t.task=coroutine.create(refresh)
@@ -253,6 +262,7 @@ function M.tick(s,cfg,now)
             t.task,t.kind=nil,nil
         end
     end
+    if not visible then return end
     profileTick(s,t,now)
     local wall=os.time()
     if t.catalog and (t.dirty or not t.view or t.view.live~=M.fresh(t.feed,wall)
