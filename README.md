@@ -1,6 +1,8 @@
-# MQ2Bot 2.3.2
+# MQ2Bot 2.3.3
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.3.3** · [Boss Farm](mq2bot/README.md#travel-and-combat) handles packs of adds without pausing when a target dies or switches. It clears eligible attackers, then returns to the original boss corpse and resumes looting.
 
 **New in 2.3.2** · [Boss Farm](mq2bot/README.md#travel-and-combat) scans raid equipment once per auto-equip route, waits for zones and warps to settle, and retargets the named after summoning. It retries missed loot windows, resumes looting after combat and stows rejected drops. Stalled steps retry after 30 seconds idle.
 

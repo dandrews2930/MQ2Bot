@@ -1,4 +1,4 @@
-# MQ2Bot 2.3.2
+# MQ2Bot 2.3.3
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -183,6 +183,8 @@ Boss Farm waits four seconds after zoning. It checks each selected boss in order
 In Warp mode, the route warps to a named at most once. After getting in range it waits two seconds, summons the bots, clears the target and selects the same living NPC by ID. It verifies the target before starting your attacks and sending `^attack`. If the boss moves out of reach for more than two seconds, it tries Nav.
 
 The route uses your rotation, readiness, emergency settings and EQEmu bot orders. It honors ignored NPCs and blacklisted areas. Normal camp limits, smart pulls, level and named filters, follow, assist, general corpse sweeps and zone-profile switching are suspended. Only selected bosses and eligible attackers are fought. Enable **Refill saved raid** with a saved plan to restore missing bots between fights.
+
+After a boss dies, Boss Farm remembers its corpse and clears attackers on your extended target list one at a time. The status line shows how many are on aggro. If a target dies or drops aggro, the route picks the next eligible attacker. If selection repeatedly fails for three seconds, it tries another attacker and comes back to the missed one. It waits for ignored or untargetable attackers to leave aggro before returning to the boss corpse. New waves during loot preserve the drops already collected.
 
 The route returns to the hub after the last boss in each zone. It stops after one circuit unless **Repeat route** is enabled. The repeat delay is measured in seconds at the hub. **Pause**, **Stop** and turning the mode off interrupt the route. Death pauses it. Check your position and cursor before resuming.
 

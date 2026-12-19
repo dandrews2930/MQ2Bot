@@ -64,7 +64,7 @@ function M.pullScore(cfg,spawn,path)
     return count-1
 end
 
-function M.find(state, cfg, adds, scan)
+function M.find(state, cfg, adds, scan, skipAttacker)
     local search
     if cfg.camp.enabled then
         search = Camp.search(cfg, adds)
@@ -103,7 +103,7 @@ function M.find(state, cfg, adds, scan)
                 if not scan.rank or rank<scan.rank then scan.first,scan.rank=id,rank end
             else scan.reason=reason end
             if probes>=6 then last=i break end
-        elseif okSpawn then
+        elseif okSpawn and (not adds or id~=skipAttacker) then
             if adds or not cfg.mobs.preferNamed or spawn.Named() then
                 return id, spawn.CleanName() or 'unknown'
             end

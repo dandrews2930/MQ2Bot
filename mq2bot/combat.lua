@@ -673,15 +673,21 @@ function M.tick(state, cfg)
     end
 end
 
+-- Suspend our actions if EQ selected something else. Retain the original
+-- encounter and any orders already sent while the route reacquires it.
+function M.releaseTarget()
+    setAttack(false)
+    stopApproach()
+    runtime.facedTargetId = 0
+end
+
 function M.stop(state)
     clearPull()
     state.rotationStatus='Idle'
     Camp.stop()
     runtime.orders, runtime.fight = nil, nil
-    setAttack(false)
-    stopApproach()
+    M.releaseTarget()
     runtime.ownedTargetId = 0
-    runtime.facedTargetId = 0
     state.modules.combat.status = 'Idle'
 end
 

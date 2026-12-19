@@ -18,6 +18,7 @@ local Recovery=require('recovery')
 local M={}
 local ZONE_SETTLE_MS=4000
 local RETARGET_MS=250
+local TARGET_RETRY_MS=750
 local IDLE_MS=30000
 
 local function zone() return (T.Zone.ShortName() or ''):lower() end
@@ -44,9 +45,13 @@ local function log(s,f,msg)
     table.insert(f.history,1,msg)
     if #f.history>24 then table.remove(f.history) end
 end
+local function stopFight(s,f)
+    if f.combat then Combat.stop(s) f.combat=nil end
+    f.targetAt,f.add=nil,nil
+end
 local function release(s,f)
     Nav.stopMovement('porter')
-    if f.combat then Combat.stop(s) f.combat=nil end
+    stopFight(s,f)
     if f.batch and f.batch.started then Loot.stop(s) end
     Gear.cancel(s)
     Ready.stop(s)
@@ -310,11 +315,6 @@ local function nextBoss(s,f,now)
     phase(f,'find','Checking next boss',now)
 end
 
-local function stopFight(s,f)
-    if f.combat then Combat.stop(s) f.combat=nil end
-    f.targetAt=nil
-end
-
 -- Retry the current step, never the route. The normal phase handlers
 -- still validate destination, outsiders, targets and inventory on retry.
 local function recoverIdle(s,f,now,here)
@@ -351,28 +351,87 @@ local function recoverIdle(s,f,now,here)
     log(s,f,'Resuming '..step..' after 30 seconds idle')
 end
 
-local function engage(s,f,id,now)
+local function attackSelected(s,f)
     if not f.combat then Combat.start(s,f.cfg) f.combat=true end
+    Combat.tick(s,f.cfg)
+    f.note=s.modules.combat.status
+end
+
+-- The nearest attacker can change on every frame. Stay on one live
+-- extended target until it dies, leaves aggro or becomes ineligible.
+-- Its pending /target never shares a timer or an ID with the named.
+local function attacker(s,f,id)
+    return id>0 and (tonumber(T.SpawnCount('npc xtarhater id '..id)()) or 0)>0
+        and Targets.allowed(s,f.cfg,T.Spawn(id))
+end
+local function defend(s,f,now)
+    f.quietSince,f.waitSince=nil,nil
     local selected=tonumber(T.Target.ID()) or 0
-    local boss=f.encounter
-    if boss and boss.id==id and boss.clearAt then
-        if selected~=0 and selected~=id then return 'Target changed during bot summon.' end
+    local add=f.add
+    local skip
+    if add and not attacker(s,f,add.id) then
+        stopFight(s,f)
+    elseif add and selected~=add.id and add.since and now-add.since>=3000 then
+        -- A stubborn target must not block the rest of the pack. Give
+        -- another attacker a turn, then reconsider this one next time.
+        skip=add.id
+        stopFight(s,f)
+    end
+    if not f.add then
+        local id=attacker(s,f,selected) and selected or Targets.find(s,f.cfg,true,nil,skip)
+        if not id and skip and attacker(s,f,skip) then id=skip end
+        if not id then
+            f.note='Waiting for a targetable attacker or for aggro to clear'
+            return
+        end
+        f.add={id=id}
+    end
+    add=f.add
+    if selected~=add.id then
+        if not add.since and f.combat then Combat.releaseTarget() end
+        if now>=(add.retry or 0) then
+            add.since,add.retry=add.since or now,now+TARGET_RETRY_MS
+            mq.cmdf('/target id %d',add.id)
+        end
+        f.note=('Targeting attacker  /  %d on aggro'):format(s.addCount)
+        return
+    end
+    if not Targets.allowed(s,f.cfg,T.Target) then return stopFight(s,f) end
+    add.since,add.retry=nil,nil
+    attackSelected(s,f)
+    f.note=('%d on aggro  /  %s'):format(s.addCount,f.note)
+end
+
+local function engageBoss(s,f,now)
+    local id,boss=f.id,f.encounter
+    local selected=tonumber(T.Target.ID()) or 0
+    -- EQ can auto-select an incoming add during summon, clear or retarget.
+    -- Keep the boss as the sole attack target until its death is confirmed.
+    local switched=selected~=0 and selected~=id
+    local unexpected=switched and peaceful(s) and T.Target.Type()~='Corpse'
+    if boss.clearAt then
+        if unexpected then return 'Target changed during bot summon.' end
         if now<boss.clearAt then return end
         boss.clearAt,boss.clearedAt=nil,now
         f.note='Clearing target before retargeting '..f.boss
         mq.cmd('/target clear')
         return
     end
-    if boss and boss.id==id and boss.clearedAt then
+    if boss.clearedAt then
         -- Require an observed clear, then a fresh selection of the original
         -- live spawn. Never attack through a delayed or ignored command.
-        if selected~=0 and selected~=id then return 'Target changed during boss retarget.' end
+        if unexpected then return 'Target changed during boss retarget.' end
         if not f.targetAt then
-            if selected~=0 and now-boss.clearedAt>3000 then
-                f.note='Waiting for target clear. Retrying after 30 seconds idle.'
+            if selected==id and now-boss.clearedAt>3000 then
+                if not peaceful(s) then
+                    -- The idle timer cannot fire while attackers are present.
+                    boss.clearAt,boss.clearedAt=now,nil
+                else
+                    f.note='Waiting for target clear. Retrying after 30 seconds idle.'
+                end
                 return
             end
-            if selected~=0 or now-boss.clearedAt<RETARGET_MS then return end
+            if selected==id or now-boss.clearedAt<RETARGET_MS then return end
             f.note='Retargeting '..f.boss
         elseif selected==id then
             if now-f.targetAt<RETARGET_MS then return end
@@ -381,11 +440,14 @@ local function engage(s,f,id,now)
         end
     end
     if selected~=id then
-        if f.targetAt then
-            if now-f.targetAt>3000 then
-                if selected~=0 or id~=f.id then return 'Target changed. Check the encounter.' end
-                f.note='Waiting for boss target. Retrying after 30 seconds idle.'
-            end
+        if not f.targetAt and f.combat then Combat.releaseTarget() end
+        if f.targetAt and now-f.targetAt<TARGET_RETRY_MS then return end
+        if unexpected and f.targetAt then
+            if now-f.targetAt>3000 then return 'Target changed. Check the encounter.' end
+            return
+        end
+        if f.targetAt and peaceful(s) and selected==0 then
+            f.note='Waiting for boss target. Retrying after 30 seconds idle.'
             return
         end
         f.targetAt=now
@@ -396,9 +458,8 @@ local function engage(s,f,id,now)
     if T.Target.Type()~='NPC' or T.Target.Dead()~=false then return 'Lost the intended NPC.' end
     local allowed,reason=Targets.allowed(s,f.cfg,T.Target)
     if not allowed then return reason end
-    Combat.tick(s,f.cfg)
-    f.note=s.modules.combat.status
-    if id==f.id and s.stats.engaged[id] then f.fought=true end
+    attackSelected(s,f)
+    if s.stats.engaged[id] then f.fought=true end
 end
 
 local function find(s,f,now)
@@ -448,6 +509,7 @@ local function fight(s,f,now)
             return nextBoss(s,f,now)
         end
         f.kills=f.kills+1
+        f.encounter=nil
         if T.Target.ID()==f.id then mq.cmd('/target clear') end
         log(s,f,'Defeated '..f.boss)
         phase(f,'corpse','Waiting for combat to end',now)
@@ -470,7 +532,7 @@ local function fight(s,f,now)
         log(s,f,'Could not reach '..f.boss)
         return nextBoss(s,f,now)
     end
-    return engage(s,f,f.id,now)
+    return engageBoss(s,f,now)
 end
 
 local function corpse(s,f,now)
@@ -612,18 +674,11 @@ function M.tick(s,cfg,now)
         if pause then return pause end
         if s.maintenance or s.raidJob then return end
         if f.phase~='fight' and s.addCount>0 then
-            f.quietSince,f.waitSince=nil,nil
-            local id=Targets.find(s,f.cfg,true)
-            if not id and f.phase=='corpse' then
-                if f.combat then stopFight(s,f) end
-                f.note='Waiting for excluded attacker to clear before resuming loot'
-                return
-            end
-            if not id then return 'Excluded attacker. Clear aggro before continuing.' end
-            return engage(s,f,id,now)
-        elseif f.phase~='fight' and f.combat then
+            return defend(s,f,now)
+        elseif f.phase~='fight' and (f.combat or f.add) then
             stopFight(s,f)
             if T.Target.Type()=='Corpse' then mq.cmd('/target clear') end
+            if f.phase=='corpse' then f.note='Aggro clear. Returning to '..f.boss end
             return
         end
     end
