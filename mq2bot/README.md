@@ -315,7 +315,20 @@ Saved spells, disciplines and custom `^cast spellid` buttons use the client's ba
 
 The presets send `^spellmaxthresholds` for `hotheals`, `fastheals` and `veryfastheals` in that order, 100 ms apart. For example, `^spellmaxthresholds fastheals 80 spawned` sets the maximum target HP for fast heals. Clear your self-target first. [EQEmu handles self-targeted thresholds as character settings](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_spell_max_thresholds.cpp), so the preset stops if you target yourself. Check server feedback for accepted orders.
 
-**Custom command** saves one literal EQEmu bot order, including its recipient if needed. Type the leading `^` and omit `/say`. Use letters, numbers, spaces, underscores and hyphens, up to 180 characters. Server aliases may vary. Saving a key does not issue the order. When clicked, a custom command runs as typed, using your existing game target if the command depends on it.
+**Custom command** saves one literal EQEmu bot order, including its recipient if needed. To send several orders from one button, use **Sequence** below. Type the leading `^` and omit `/say`. Use letters, numbers, spaces, underscores and hyphens, up to 180 characters. Server aliases may vary. Saving a key does not issue the order. When clicked, a custom command runs as typed, using your existing game target if the command depends on it.
+
+### Sequences for burns and long fights
+
+A **Sequence** button sends several bot orders in the order you choose, such as a burn made of three disciplines and a group buff. Build one in either place:
+
+- **From Spells.** Search for a spell or discipline, select it, choose **Send to**, and click **Add to sequence**. Repeat for each step. Every step keeps its own recipient, so a Berserker discipline can go to **Berserker** while a group buff goes to **All spawned bots**. The Hotkeys page opens the same list.
+- **From Hotkeys.** Open **Bots → Hotkeys**, choose **Sequence**, and add steps by typing one `^command` (the same rules as **Custom command**) or by copying an existing saved spell, discipline or custom button from the dropdown.
+
+Use **Up**, **Down** and **Remove** to set the order. **Wait between steps** sets the gap from 100 ms to 10 seconds. Review the order list, give the button a label and click **Add to bar**. A sequence can have up to 12 steps and uses one of your 18 buttons. Create separate sequences for categories such as Quick Burn and Full Burn, then assign each to its own button or `/mq2bot key N`.
+
+Click the button once and MQ2Bot sends each step in turn. Spell and discipline steps are checked again when you click, and a sequence that contains a changed or missing spell sends nothing. The command status shows `Sent step 2 of 4`. **Bots → Orders** shows **Stop running sequence** while one is active. Only one button runs at a time. Changing your target during a sequence does not stop it, so steps that act on your target use whatever you have targeted when they are sent. Sequences have no automatic cooldown. Click **Timer** next to the button in **Orders** to add one. Bot orders report a request, not a completed cast.
+
+Steps are bot orders. Your own character's clickies and AAs belong in the rotation editor as **Burn** rows, not in a bot sequence.
 
 ## Raid and gear
 

@@ -92,7 +92,7 @@ local function orders(s,cfg,width,compact)
         local by=y+53+math.floor((i-first)/columns)*46
         local tip
         if pin.kind then
-            local lines,msg,target=Keys.preview(pin)
+            local lines,msg,target=Keys.preview(pin,false)
             scope=target
             tip=lines and ('^'..table.concat(lines,'\n^')) or msg
         else tip=pin.name..'  /  '..(scope or '?')..'  /  ID '..pin.id end
@@ -109,6 +109,7 @@ local function orders(s,cfg,width,compact)
         D.border(bx,by,cell-gap,40,hot and D.gold or D.line,5)
         if pin.kind=='heals' then D.jewel('shield',bx+6,by+7,26,D.green)
         elseif pin.kind=='custom' then D.jewel('Bots',bx+6,by+7,26,D.blue)
+        elseif pin.kind=='sequence' then D.jewel('Rotation',bx+6,by+7,26,D.amber)
         else D.jewel(pin.disc and 'Disc' or 'Spell',bx+6,by+7,26,pin.disc and D.amber or 0xc8aaff) end
         D.text(bx+38,by+12,pin.label,D.ink,13,cell-48)
         local room=cell-48
@@ -168,13 +169,79 @@ local function editKey(p)
     local who=p and p.who or {mode='all'}
     local h={kind=p and p.kind or 'heals',label=p and not p.autoLabel and p.label or '',
         command=p and p.command or '',who={mode=who.mode,name=who.name,class=who.class},
-        original=p,levels={},values={}}
+        original=p,levels={},values={},
+        steps=Keys.copySteps(p and p.steps),gapMs=math.floor((tonumber(p and p.gap) or 0.5)*1000+.5)}
+    h.gap=h.gapMs/1000
     for _,v in ipairs(Keys.heals) do
         local level=p and p.levels and p.levels[v.key]
         h.values[v.key]=level or 80
         if not p or level then h.levels[v.key]=h.values[v.key] end
     end
     ui.hot,ui.page=h,'Hotkeys'
+end
+-- The Spells page can add straight to a sequence without leaving the page.
+local function sequenceDraft()
+    local h=ui.hot
+    if h and h.kind=='sequence' then return h end
+    local page=ui.page
+    editKey()
+    ui.hot.kind='sequence'
+    ui.page=page
+    return ui.hot
+end
+local function stepText(st)
+    if st.command then return st.command end
+    return ('%s   %s   /   %s'):format(st.disc and 'Disc' or 'Spell',st.name or '?',label(st.who))
+end
+local function sequenceEditor(s,cfg,h)
+    I.TextWrapped('One button, several orders, sent in this order. Add spells and disciplines from Spells with Add to sequence, copy a saved spell button below, or type an order. Each step keeps its own recipient.')
+    I.SetNextItemWidth(260)
+    h.gapMs=I.SliderInt('Wait between steps',h.gapMs,100,10000,'%d ms')
+    h.gapMs=math.max(100,math.min(10000,h.gapMs))
+    h.gap=h.gapMs/1000
+    if #h.steps==0 then I.TextDisabled('No steps yet.') end
+    local remove,move,delta
+    for i,st in ipairs(h.steps) do
+        I.PushID('step'..i)
+        if I.SmallButton('Up') then move,delta=i,-1 end
+        I.SameLine()
+        if I.SmallButton('Down') then move,delta=i,1 end
+        I.SameLine()
+        if I.SmallButton('Remove') then remove=i end
+        I.SameLine()
+        I.TextWrapped('%d.   %s',i,stepText(st))
+        I.PopID()
+    end
+    if remove then table.remove(h.steps,remove) end
+    if move then
+        local to=move+delta
+        if h.steps[to] then h.steps[move],h.steps[to]=h.steps[to],h.steps[move] end
+    end
+    I.SetNextItemWidth(300)
+    h.order=I.InputTextWithHint('##seq_order','^cast spellid 1234 byclass Berserker',h.order or '')
+    I.SameLine()
+    if I.SmallButton('Add order') then
+        local ok,msg=Keys.addOrder(h,h.order)
+        h.note=msg
+        if ok then h.order='' end
+    end
+    local saved={}
+    for i,p in ipairs(cfg.botKeys.pins) do
+        if not p.kind or p.kind=='custom' then saved[#saved+1]={i=i,p=p} end
+    end
+    I.SetNextItemWidth(300)
+    if I.BeginCombo('##seq_copy','Copy a saved spell or custom button') then
+        for _,v in ipairs(saved) do
+            local p=v.p
+            if I.Selectable(('%d   %s##seqcopy%d'):format(v.i,p.label,v.i),false) then
+                local ok,msg
+                if p.kind then ok,msg=Keys.addOrder(h,p.command)
+                else ok,msg=Keys.addStep(h,p,p.who) end
+                h.note=msg
+            end
+        end
+        I.EndCombo()
+    end
 end
 local function hotkeys(s,cfg)
     if not ui.hot then editKey() end
@@ -187,6 +254,8 @@ local function hotkeys(s,cfg)
     if I.RadioButton('Heal thresholds',h.kind=='heals') then h.kind,h.note='heals',nil end
     I.SameLine()
     if I.RadioButton('Custom command',h.kind=='custom') then h.kind,h.note='custom',nil end
+    I.SameLine()
+    if I.RadioButton('Sequence',h.kind=='sequence') then h.kind,h.note='sequence',nil end
     I.SameLine()
     if I.SmallButton('New hotkey') then editKey() return end
     if h.kind=='heals' then
@@ -211,8 +280,10 @@ local function hotkeys(s,cfg)
             h.levels[k]=on and h.values[k] or nil
         end
         I.TextWrapped('Set the maximum target HP for each heal. Unchecked types stay unchanged. Clear your self-target before sending.')
+    elseif h.kind=='sequence' then
+        sequenceEditor(s,cfg,h)
     else
-        I.TextWrapped('Enter one EQEmu bot command starting with ^. Include the recipient in the command if needed. MQ2Bot adds /say for you.')
+        I.TextWrapped('Enter one EQEmu bot command starting with ^. Include the recipient in the command if needed. MQ2Bot adds /say for you. Need several orders on one button? Use Sequence.')
         I.SetNextItemWidth(-1)
         h.command=I.InputTextWithHint('##bot_command','^spellmaxthresholds fastheals 80 spawned',h.command)
     end
@@ -245,7 +316,7 @@ local function hotkeys(s,cfg)
         if p.kind then
             if I.SmallButton('Edit##preset_'..i) then editKey(p) end
             I.SameLine()
-            I.TextWrapped('%d   %s   /   %s',i,p.label,p.command or label(p.who))
+            I.TextWrapped('%d   %s   /   %s',i,p.label,p.command or (p.kind=='sequence' and (#p.steps..' steps') or label(p.who)))
         end
     end
 end
@@ -291,6 +362,12 @@ local function commandPage(s,cfg)
     if I.SmallButton('Clear hold') then Keys.request(s,cfg,'release',ui.who) end
     I.SameLine()
     I.TextDisabled('%s',notify(s) or 'Attack uses your current NPC target.')
+    local running=s.keyJob
+    if running and running.sequence then
+        if I.SmallButton('Stop running sequence') then Keys.cancel(s) end
+        I.SameLine()
+        I.TextDisabled('Step %d of %d',running.sent,running.total)
+    end
     I.TextWrapped('Manual buttons work even when automatic bot orders are off. The top row uses the recipient above. Saved buttons use their own settings.')
     I.SeparatorText('Saved hotkeys')
     if #keys.pins==0 then
@@ -393,6 +470,12 @@ local function spellPage(s,cfg)
         local ok,msg=Keys.pin(cfg.botKeys,e,ui.cast,ui.label)
         ui.note=msg
         if ok then ui.pageKeys=math.ceil(#cfg.botKeys.pins/6) save(s) end
+    end
+    I.SameLine()
+    if I.Button('Add to sequence') then
+        local h=sequenceDraft()
+        local ok,msg=Keys.addStep(h,e,ui.cast)
+        ui.note=ok and (msg..' Open Hotkeys to name and save the sequence.') or msg
     end
     I.SameLine()
     if I.SmallButton('Set aura 1') then cfg.botKeys.auras[1]={name=e.name,id=e.id} save(s) ui.note='First aura updated.' end

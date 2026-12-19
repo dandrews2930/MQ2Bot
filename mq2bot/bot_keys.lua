@@ -100,8 +100,72 @@ M.heals={
     {key='fastheals',label='Fast heals',short='Fast'},
     {key='veryfastheals',label='Very fast heals',short='VFast'},
 }
+-- A sequence runs several orders from one button. A step is either a spell or
+-- discipline cast for a recipient, or one literal ^command like a custom key.
+M.MAX_STEPS=12
+local CUSTOM='^%^[a-zA-Z][a-zA-Z0-9_ %-]*$'
+local function stepLine(step,check)
+    if type(step)~='table' then return end
+    if step.command~=nil then
+        local cmd=step.command
+        if type(cmd)~='string' or #cmd>180 or not cmd:match(CUSTOM) then return end
+        return tidy(cmd:sub(2))
+    end
+    local selector=M.recipient(step.who)
+    if not selector or type(step.id)~='number' or step.id%1~=0 then return end
+    local id=step.id
+    if check then
+        id=verify(step)
+        if not id then return end
+    end
+    return 'cast spellid '..id..' '..selector
+end
+function M.addStep(draft,entry,who)
+    draft.steps=draft.steps or {}
+    if #draft.steps>=M.MAX_STEPS then return nil,'A sequence can have '..M.MAX_STEPS..' steps.' end
+    if type(entry)~='table' or not entry.id or not entry.name then return nil,'Choose a spell or discipline first.' end
+    if not M.recipient(who) then return nil,'Choose a class or enter a bot name.' end
+    draft.steps[#draft.steps+1]={id=entry.id,name=entry.name,disc=entry.disc,
+        who={mode=who.mode,class=who.class,name=who.name}}
+    return true,'Step '..#draft.steps..' added: '..entry.name..'.'
+end
+function M.addOrder(draft,command)
+    draft.steps=draft.steps or {}
+    command=tidy(command)
+    if #draft.steps>=M.MAX_STEPS then return nil,'A sequence can have '..M.MAX_STEPS..' steps.' end
+    if #command>180 or not command:match(CUSTOM) then
+        return nil,'Enter one ^command using letters, digits, spaces, underscores or hyphens.'
+    end
+    draft.steps[#draft.steps+1]={command=command}
+    return true,'Step '..#draft.steps..' added.'
+end
+function M.copySteps(steps)
+    local out={}
+    for i,st in ipairs(steps or {}) do
+        local c={}
+        for k,v in pairs(st) do c[k]=type(v)=='table' and {mode=v.mode,class=v.class,name=v.name} or v end
+        out[i]=c
+    end
+    return out
+end
+
 -- Use the same builder for the preview, the saved button and actual dispatch.
-function M.preview(p)
+-- check=false skips spell verification, which the button bar uses every frame.
+function M.preview(p,check)
+    if p.kind=='sequence' then
+        local steps=p.steps
+        if type(steps)~='table' or #steps<1 then return nil,'Add at least one step.' end
+        if #steps>M.MAX_STEPS then return nil,'A sequence can have '..M.MAX_STEPS..' steps.' end
+        local gap=tonumber(p.gap) or 0.5
+        if gap<0.1 or gap>30 then return nil,'Choose a gap from 0.1 to 30 seconds.' end
+        local lines={}
+        for i,step in ipairs(steps) do
+            local line=stepLine(step,check~=false)
+            if not line then return nil,('Step %d is invalid, or its spell changed. Check it in Spells.'):format(i) end
+            lines[i]=line
+        end
+        return lines,('Sequence (%d)'):format(#steps),'Sequence'
+    end
     if p.kind=='custom' then
         local cmd=p.command
         if type(cmd)~='string' or #cmd>180 or not cmd:match('^%^[a-zA-Z][a-zA-Z0-9_ %-]*$') then
@@ -135,7 +199,7 @@ function M.saveButton(keys,draft,slot)
     if not slot and #pins>=18 then return nil,'Remove a button before adding more.' end
     for i,old in ipairs(pins) do
         if i~=slot and old.kind then
-            local other=M.preview(old)
+            local other=M.preview(old,false)
             if other and table.concat(other,'\n')==table.concat(lines,'\n') then
                 return nil,'Already on button '..i..'.'
             end
@@ -148,6 +212,9 @@ function M.saveButton(keys,draft,slot)
         p.who={mode=w.mode,class=w.class,name=w.name}
         p.levels={}
         for _,h in ipairs(M.heals) do p.levels[h.key]=draft.levels[h.key] end
+    elseif p.kind=='sequence' then
+        p.steps=M.copySteps(draft.steps)
+        p.gap=tonumber(draft.gap) or 0.5
     else p.command='^'..lines[1] end
     slot=slot or #pins+1
     pins[slot]=p
@@ -157,6 +224,14 @@ end
 local function notice(state,msg)
     state.keyStatus=msg
     state.keyUntil=mq.gettime()+4000
+end
+function M.cancel(state)
+    local job=state.keyJob
+    if job and job.sequence then
+        state.keyJob=nil
+        notice(state,'Sequence stopped after '..job.sent..' of '..job.total..' steps.')
+        return true
+    end
 end
 local function selfTarget()
     local id=tonumber(T.Target.ID()) or 0
@@ -187,6 +262,9 @@ function M.request(state,cfg,action,who)
     local now=mq.gettime()
     state.keyJob={action=action,pin=pin,entries=entries,lines=lines,selector=selector,label=label,zone=state.zoneKey,
         custom=pin and pin.kind=='custom',heals=pin and pin.kind=='heals',
+        sequence=pin and pin.kind=='sequence' or nil,
+        gap=pin and pin.kind=='sequence' and (tonumber(pin.gap) or 0.5)*1000 or 100,
+        total=lines and #lines or 1,sent=0,
         target=target,at=now,expires=now+1800,profile=cfg.profile}
     return true
 end
@@ -230,8 +308,13 @@ local function send(state,cfg,now)
         startTimer(state,job.pin,job.spellID,now)
         job.pin=nil -- one clock even for a multi-line heal preset
     end
-    notice(state,'Sent ^'..cmd)
-    if #job.lines==0 then state.keyJob=nil else job.at=now+100 end
+    job.sent=job.sent+1
+    notice(state,job.sequence and ('Sent step %d of %d: ^%s'):format(job.sent,job.total,cmd) or 'Sent ^'..cmd)
+    if #job.lines==0 then state.keyJob=nil
+    else
+        job.at=now+job.gap
+        job.expires=job.at+1800
+    end
 end
 
 -- Use the current client's spell file as a name index. Check results against
