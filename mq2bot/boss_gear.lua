@@ -3,6 +3,8 @@
 local mq=require('mq')
 local T=mq.TLO
 local Items=require('gear_items')
+local Gear=require('gear')
+local Data=require('bot_data')
 local Rules=require('loot_rules')
 local M={}
 
@@ -23,17 +25,17 @@ local function positions()
     return list
 end
 
--- A fresh server scan, never a saved raid layout, supplies the candidates.
+-- Only this route's initial scan supplies candidates. Live raid membership
+-- and spawn IDs are read again locally before picking an item up.
 local function choose(s,f,c)
     local best
-    for key,spawn in pairs(f.scanned or {}) do
-        local p=s.liveBots.raid[key]
-        local b=s.gear.bots[key]
-        if p and p.here and p.id==spawn and b and (not p.class or p.class==b.class) then
+    for key in pairs(f.scanned) do
+        local b,p=Gear.routeBot(s,f,key)
+        if b then
             for _,slot in ipairs(c.slots) do
                 if Items.vacant(c,b,slot) then
                     local row=Items.row(c,b,slot,p.group,'live')
-                    row.spawn=spawn
+                    row.spawn=p.id
                     if not best or Items.better(row,best) then best=row end
                 end
             end
@@ -102,29 +104,60 @@ function M.scan(s,f,now)
         request(s,f,{mode='raid',scanned={}},now)
     elseif f.request.done then
         if not f.request.ok then return false,f.request.message end
+        if not next(f.request.scanned) then return false,'No bots completed the route gear scan.' end
         f.scanned,f.request=f.request.scanned,nil
-        return
+        return true
     elseif now-f.request.at>180000 then return false,'Raid equipment scan timed out.' end
-    f.note=s.gear.note
 end
 
-local function complete(s,f,reason)
+local function complete(s,f,reason,unverified)
     local batch=f.batch
     local entry=table.remove(batch.queue,1)
     batch.checked=batch.checked+1
     if reason then
-        f.note='Kept '..entry.name..'. '..reason
-        s.addLog('info',f.note)
+        f.note=(unverified and 'Skipped give for ' or 'Kept ')..entry.name..'. '..reason
+        s.addLog(unverified and 'warn' or 'info',f.note)
     end
+end
+
+-- Never resend a failed give. Keep this exact receipt at the front of
+-- the queue until the cursor settles, even if combat interrupted pickup.
+function M.skipGive(s,f,now,reason)
+    Gear.cancel(s)
+    local entry=f.batch.queue[1]
+    f.request,f.pickup=nil,nil
+    f.returning={reason=reason,checkAt=now+750}
+    f.note='Checking cursor after skipped give for '..entry.name
+end
+
+function M.stow(s,f,now,retryMs)
+    local r,entry=f.returning,f.batch.queue[1]
+    if (tonumber(T.Cursor.ID()) or 0)==0 then
+        if now<r.checkAt then return end
+        f.returning=nil
+        complete(s,f,r.reason,true)
+        return
+    end
+    if now<r.checkAt then return end
+    if not Items.sameCursor(entry.item,Items.cursor()) then return 'Unexpected item on cursor after give.' end
+    if r.sent and now-r.sent<retryMs then
+        f.note='Waiting for bag space for '..entry.name..'. Retrying in '..math.ceil((retryMs-now+r.sent)/1000)..'s'
+        return
+    end
+    if T.Window('ConfirmationDialogBox').Open() or T.Window('TradeWnd').Open()
+            or T.Window('GiveWnd').Open() or T.Window('LootWnd').Open() then return end
+    r.sent,r.checkAt=now,now+250
+    f.note='Returning '..entry.name..' to bags'
+    mq.cmd('/autoinv')
 end
 
 local function needsBackstab(s,f,item)
     if not Items.piercing(item) or item.backstab~=nil then return false end
     for _,slot in ipairs(item.slots) do
         if slot==13 then
-            for key,spawn in pairs(f.scanned) do
-                local p,b=s.liveBots.raid[key],s.gear.bots[key]
-                if p and p.here and p.id==spawn and b and b.class==9 and Items.compatible(item,b)
+            for key in pairs(f.scanned) do
+                local b=Gear.routeBot(s,f,key)
+                if b and b.class==9 and Items.compatible(item,b)
                         and b.items[13] and b.items[13].empty and b.items[14] and b.items[14].empty then
                     return true
                 end
@@ -138,11 +171,11 @@ function M.distribute(s,f,now)
     if f.request then
         local r=f.request
         if not r.done then
-            if now-r.at>20000 then return false,'Equipment verification timed out. Check the cursor.' end
+            if now-r.at>20000 then return M.skipGive(s,f,now,'Equipment verification timed out.') end
             f.note=s.gear.note
             return
         end
-        if not r.ok then return false,r.message end
+        if not r.ok then return M.skipGive(s,f,now,r.message) end
         if f.batch.lore[r.item.id] then f.batch.revisit=true end
         f.given,f.request=f.given+1,nil
         f.note=r.message
@@ -155,7 +188,7 @@ function M.distribute(s,f,now)
         if not c and now<nextItem.deadline then return end
         local origin=positions()[nextItem.where]
         if not Items.sameCursor(nextItem.item,c) or not origin or origin.id~=0 then
-            return false,'Pickup could not be confirmed. Check the cursor and bags.'
+            return M.skipGive(s,f,now,'Pickup could not be confirmed.')
         end
         local b=nextItem.bot
         if Items.piercing(c) then c.backstab=c.backstab or nextItem.item.backstab end
@@ -172,6 +205,7 @@ function M.distribute(s,f,now)
     if not slot or slot.id~=entry.item.id or not Items.sameCursor(entry.item,Items.read(slot.unit)) then
         return false,'Bag contents changed. Check '..entry.item.name..'.'
     end
+    Data.live(s)
     if needsBackstab(s,f,entry.item) then
         entry.check=entry.check or {}
         if not Items.inspectDagger(entry.item,entry.check,now) then

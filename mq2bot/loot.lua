@@ -7,6 +7,8 @@ local Items = require('loot_items')
 local T = mq.TLO
 local M = { id = 'loot', label = 'Looting' }
 local RANGE = 12
+local BOSS_OPEN_ATTEMPTS = 3
+local BOSS_LANDING_MS = 1000
 local RETRY_MS = 60000
 local JOB_TIMEOUT_MS = 45000     -- hard cap for one corpse, whatever it is waiting on
 local STUCK_WINDOW_MS = 10000    -- loot window, dialog or cursor item left with no job
@@ -27,7 +29,7 @@ local function targetId()
 end
 
 local function ownWindow(job)
-    return job.requested and T.Window('LootWnd').Open()
+    return (job.requested or job.attempts) and T.Window('LootWnd').Open()
         and tonumber(T.Corpse.ID()) == job.id
 end
 
@@ -69,7 +71,7 @@ local function finish(state, now, err)
     if job.boss then job.boss.finished,job.boss.error=true,err end
     state.lootCorpse = nil
     run.visited[job.id] = err and now + RETRY_MS or math.huge
-    if err then state.addLog('warn', 'Skipping corpse ' .. job.id .. ' - ' .. err) end
+    if err then state.addLog('warn', 'Corpse ' .. job.id .. ' - ' .. err) end
     run.job = nil
     run.waitUntil = now + 250
     state.modules.loot.status = err or 'Checking remaining corpses'
@@ -143,13 +145,21 @@ local function step(state, cfg, now)
         if done then finish(state, now, err) end
         return
     end
-    if job.requested then
+    if job.requested or window then
         if window then
             job.items = true
             job.readyAt, job.deadline = now + 350, now + 1600
             state.modules.loot.status = 'Checking drops'
         elseif now >= job.deadline then
-            finish(state, now, 'Loot window did not open')
+            if job.boss and job.attempts<BOSS_OPEN_ATTEMPTS then
+                -- Return through the NPC corpse and range checks. A late
+                -- matching window can still be accepted before we retry.
+                job.requested,job.targeted=nil,nil
+                state.modules.loot.status='Retrying boss loot window'
+            else
+                if job.boss then job.boss.retryOpen=true end
+                finish(state, now, job.boss and 'Loot window did not open after three attempts' or 'Loot window did not open')
+            end
         end
         return
     end
@@ -200,7 +210,7 @@ local function step(state, cfg, now)
             job.retargeted = true
             mq.cmdf('/target id %d', job.id)
         end
-    elseif dist > RANGE then
+    elseif dist > RANGE or (job.boss and cfg.nav.useWarp and not job.warpAt) then
         if not job.warpAt then
             local ok, err = Nav.moveToSpawn(job.id, 6, 'loot', true)
             if not ok then return finish(state, now, err) end
@@ -209,10 +219,15 @@ local function step(state, cfg, now)
         elseif now >= job.deadline then
             finish(state, now, 'Warp did not reach corpse')
         end
+    elseif job.boss and job.warpAt and now<(job.landedAt or now)+BOSS_LANDING_MS then
+        job.landedAt=job.landedAt or now
+        state.modules.loot.status='Waiting at the boss corpse'
     else
+        if job.boss then job.attempts=(job.attempts or 0)+1 end
         job.requested, job.deadline = true, now + 3500
         mq.cmd('/loot')
-        state.modules.loot.status = 'Opening corpse ' .. job.id
+        state.modules.loot.status = 'Opening corpse ' .. job.id ..
+            (job.boss and (' (%d/%d)'):format(job.attempts,BOSS_OPEN_ATTEMPTS) or '')
     end
 end
 
@@ -235,6 +250,24 @@ function M.boss(state,cfg,batch,now)
     if batch.finished then return end
     if now-batch.started>120000 then return finish(state,now,'Boss corpse timed out') end
     step(state,cfg,now)
+end
+
+-- Finish accounting for an issued click without starting a new one. The
+-- route owns the receipts and reopens this corpse with fresh slot numbers.
+function M.suspendBoss(state,cfg,batch,now)
+    if not batch or not batch.started then return true end
+    local job=run.job
+    if not job or job.boss~=batch then return false,'Lost the current boss loot job.' end
+    -- /loot may still be on the wire. Release its matching window if it
+    -- opens late, rather than leaving it to block the next approach.
+    if job.requested and not job.items and not ownWindow(job) and now<job.deadline then return false end
+    if job.pending then
+        local _,err=Items.tick(state,cfg.loot,job,now,ownWindow(job),true)
+        if err or job.pending then return false,err end
+    end
+    interrupt(state)
+    batch.started=nil
+    return true
 end
 
 function M.tick(state, cfg)

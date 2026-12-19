@@ -134,7 +134,18 @@ local function guard(s,cfg,j)
     end
 end
 
+-- A route keeps only the owned records completed by its startup scan.
+-- Spawn IDs change on zoning and respawn, so bind the current one at pickup.
+function M.routeBot(s,route,key)
+    local b=route.scanned and route.scanned[key]
+    local p=s.liveBots.raid[key]
+    if b and b==s.gear.bots[key] and b.owned and p and p.here and not p.dead and (p.id or 0)>0
+            and p.name:lower()==key and (not p.class or p.class==b.class) then
+        return b,p
+    end
+end
 local function eligible(s,j)
+    if j.routeRequest and j.give and not M.routeBot(s,j.routeRequest.route,j.key) then return false end
     local live=s.liveBots.raid[j.key]
     return live and live.here and live.id==j.spawn and live.id>0
 end
@@ -235,6 +246,18 @@ local function start(s,cfg,req,now)
         return finish(s,'Choose one unstacked item and its recipient.',true)
     end
     if not next(s.liveBots.raid) then return finish(s,'Join a raid to scan your bots.',true) end
+    if req.route and j.give then
+        local key=j.name:lower()
+        local b,p=M.routeBot(s,req.route,key)
+        if not b or b.name~=j.name or p.id~=req.spawn then
+            return finish(s,'Route recipient changed. Check the cursor.',true)
+        end
+        -- Skip a second ^botlist. Still read all slots of this bot immediately
+        -- before and after giving. Both replies refresh the same route record.
+        j.owners[key],j.names[1],j.phase=b,key,'next'
+        g.note='Checking '..b.name
+        return
+    end
     g.note=j.give and ('Confirming ownership of '..j.name..'...') or 'Checking your bots with ^botlist...'
     mq.cmd('/say ^botlist')
 end
@@ -296,7 +319,7 @@ local function remember(s,j)
     b.items,b.scanned=j.items,os.time()
     s.gear.bots[j.key],s.botCache[j.key],s.gear.dirty=b,b,true
     if j.routeRequest and not j.give then
-        j.routeRequest.scanned[j.key]=j.spawn
+        j.routeRequest.scanned[j.key]=b
     end
     s.comparison=nil
 end

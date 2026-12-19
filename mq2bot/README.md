@@ -1,4 +1,4 @@
-# MQ2Bot 2.3.1
+# MQ2Bot 2.3.2
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -178,21 +178,31 @@ If you're already in a selected zone, that zone goes first for this run. From el
 
 In each destination the script checks for players outside your raid. It skips an occupied zone and gates back when safe. A later arrival blocks new pulls. An active attacker or an item transfer can delay departure. If the cursor or a transfer needs attention, the route pauses. The hub itself can be crowded.
 
-Each selected boss is checked in order. If a name lookup misses, Boss Farm checks the zone spawn list and allows ten seconds after arrival for spawns to load. It matches the full name and accounts for underscores, spacing and different apostrophes. It skips missing bosses. In Warp mode it warps to a boss at most once, then summons the bots and orders them to attack after arrival. If the boss moves out of reach for more than two seconds, it tries Nav.
+Boss Farm waits four seconds after zoning. It checks each selected boss in order and allows another ten seconds for late spawns if the first lookup misses. It matches the full name and accounts for underscores, spacing and different apostrophes. It skips missing bosses.
+
+In Warp mode, the route warps to a named at most once. After getting in range it waits two seconds, summons the bots, clears the target and selects the same living NPC by ID. It verifies the target before starting your attacks and sending `^attack`. If the boss moves out of reach for more than two seconds, it tries Nav.
 
 The route uses your rotation, readiness, emergency settings and EQEmu bot orders. It honors ignored NPCs and blacklisted areas. Normal camp limits, smart pulls, level and named filters, follow, assist, general corpse sweeps and zone-profile switching are suspended. Only selected bosses and eligible attackers are fought. Enable **Refill saved raid** with a saved plan to restore missing bots between fights.
 
 The route returns to the hub after the last boss in each zone. It stops after one circuit unless **Repeat route** is enabled. The repeat delay is measured in seconds at the hub. **Pause**, **Stop** and turning the mode off interrupt the route. Death pauses it. Check your position and cursor before resuming.
 
+After 30 seconds idle, a running route rechecks a stalled step such as a missed port or target. It keeps your current route position and scan. Combat, gear work and the planned wait between circuits do not trigger a restart. Manual pauses, death and safety stops require your attention.
+
 ### Boss loot and empty slots
 
 The farmer opens the classic loot window only for a confirmed NPC corpse with the engaged boss's original spawn ID. A server that changes the ID on death can cause a skipped corpse. It collects wearable drops, skips items marked **Ignore** and honors bag reserves and lore checks. Name, value and listed-only filters from regular looting do not restrict boss equipment. **Accept no-drop boss equipment** permits matching no-drop loot prompts on this route. Otherwise the usual explicit no-drop Keep rules apply.
 
-**Auto-equip empty raid bot slots** is a separate opt-in under **Travel and gear**. With it off, collected gear remains in your bags. With it on, the script records the new bag position of each piece, scans owned bots using the English `^botlist` and `^inventorylist` responses and ranks eligible empty slots by role. Initial scans of large raids take time. The script checks level, class, race, wear slots and lore. Stacks, uncertain items and unmatched drops stay in your bags. It skips a primary slot when equipping it might displace a secondary item.
+In Warp mode the farmer warps to the verified boss corpse even when close, then waits one second after arrival before opening it. If the window fails to open, it tries up to three times, then waits 30 idle seconds before trying again. Combat suspends looting. The route handles eligible attackers, returns to the original corpse and accounts for drops already in your bags.
+
+**Auto-equip empty raid bot slots** is a separate opt-in under **Travel and gear**. With it off, collected gear remains in your bags and no raid scan runs. With it on, the script scans owned raid bots once at the start using the English `^botlist` and `^inventorylist` responses. It carries that roster across bosses, zones and repeat circuits, matching current raid members again after zoning or respawning. Restart the route to include newly added bots.
+
+The script records each new bag position, ranks empty slots by role and checks level, class, race, wear slots and lore. Stacks, uncertain items and unmatched drops stay in your bags. It skips a primary slot when equipping it might displace a secondary item.
 
 **Drops checked** tracks the temporary queue for the current corpse. Each piece gets its own entry, even if several share an item ID. MQ2Bot waits for the bag slot to update and works through the queue before moving on. It keeps a piece if it cannot verify the new copy or find a compatible empty slot. A rogue primary needs a one-handed piercing weapon with positive Backstab damage. MQ2Bot may open the item's link through MQ2ItemDisplay to verify that number.
 
-Before each `^inventorygive byname`, MQ2Bot rechecks the bag item, cursor, recipient, raid presence and empty slot. It reads the bot's slots again after the give. A verified handoff can free a lore restriction for another copy on the same corpse. Leave bags, target, cursor and other inventory scanners alone during a run. An interrupted give may already have happened. Check your bags and the bot before restarting. A failed verification never triggers a second give automatically.
+Before each `^inventorygive byname`, MQ2Bot rechecks the bag item, cursor, recipient, raid presence and empty slot. Only the recipient gets live equipment checks before and after the give. A verified handoff can free a lore restriction for another copy on the same corpse.
+
+If a give fails or cannot be verified, MQ2Bot skips that item without sending the give again. It uses `/autoinv` if the same drop is on your cursor, waits for the cursor to clear and continues with the next item. If necessary it retries stowing the same drop every 30 seconds. An unrelated cursor item pauses the route. Leave bags, target, cursor and other inventory scanners alone during a run.
 
 ## Smart pulling
 

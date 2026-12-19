@@ -66,12 +66,22 @@ end
 
 -- Returns a completion reason only on failure. Successful transfers advance
 -- on a later tick, after the inventory and corpse slots have updated.
-local function transfer(state, cfg, job, now, sameWindow)
+local function transfer(state, cfg, job, now, sameWindow,interrupted)
     local item = job.pending
     local cursor = tonumber(T.Cursor.ID()) or 0
     if cursor ~= 0 and cursor ~= item.id then
         record(state, item, 'Cursor occupied')
         return 'Unexpected item on cursor'
+    end
+    if interrupted and cursor==0 and not T.Window('ConfirmationDialogBox').Open() and not item.received then
+        local count=bagCount(item.id)
+        if count and count>item.before then item.received=count-item.before
+        elseif count==item.before and (item.declined or now>=item.deadline) then
+            -- Combat can close the window before EQ accepts the click.
+            -- Re-read what remains on the corpse once the fight is over.
+            job.pending=nil
+            return
+        end
     end
     if now >= item.deadline and (not item.received or cursor~=0 or T.Window('ConfirmationDialogBox').Open()) then
         record(state, item, 'Unverified')
@@ -84,9 +94,14 @@ local function transfer(state, cfg, job, now, sameWindow)
         return err
     end
     if T.Window('ConfirmationDialogBox').Open() then
-        if not item.confirmed and sameWindow and matchingPrompt(cfg, item) then
-            item.confirmed = true
-            mq.cmd('/nomodkey /notify ConfirmationDialogBox Yes_Button leftmouseup')
+        if not item.confirmed and not item.declined and sameWindow and matchingPrompt(cfg, item) then
+            if interrupted then
+                item.declined=true
+                mq.cmd('/nomodkey /notify ConfirmationDialogBox No_Button leftmouseup')
+            else
+                item.confirmed = true
+                mq.cmd('/nomodkey /notify ConfirmationDialogBox Yes_Button leftmouseup')
+            end
         end
         return
     end
@@ -111,9 +126,9 @@ end
 
 -- The classic loot window can leave holes or compact its list. Work from
 -- the highest slot down so removal never invalidates a lower pending slot.
-function M.tick(state, cfg, job, now, sameWindow)
+function M.tick(state, cfg, job, now, sameWindow,interrupted)
     if job.pending then
-        local err = transfer(state, cfg, job, now, sameWindow)
+        local err = transfer(state, cfg, job, now, sameWindow,interrupted)
         state.transfer = not err and job.pending ~= nil
         return err ~= nil, err
     end

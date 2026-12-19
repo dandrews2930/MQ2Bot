@@ -74,14 +74,15 @@ local function settings(p)
     p.gate=I.InputText('Gate item',p.gate)
     same()
     if I.SmallButton('Use cursor') then p.gate=T.Cursor.Name() or p.gate end
-    I.TextWrapped('MQ2Nav approaches the porter. Each destination uses its short name. Outside players cause a return to the hub and a skip to the next zone.')
+    I.TextWrapped('MQ2Nav approaches the porter. Allow 4 seconds after zoning. Outside players cause a return to the hub and a skip to the next zone.')
+    I.TextWrapped('In Warp mode, wait 2 seconds at the boss before summoning and retargeting, then 1 second at its corpse before looting. Loot resumes after combat. A stalled route retries after 30 seconds idle.')
     p.repeatRoute=I.Checkbox('Repeat route',p.repeatRoute)
     if p.repeatRoute then p.delay=I.SliderInt('Wait at hub',p.delay,30,3600,'%d sec') end
     I.SeparatorText('Equipment')
     p.give=I.Checkbox('Auto-equip empty raid bot slots',p.give)
     p.noDrop=I.Checkbox('Accept no-drop boss equipment',p.noDrop)
     I.TextWrapped('Only equipment from the engaged boss is collected. Ignore rules still apply. Without auto-equip, all drops stay in your bags. Unmatched gear always stays in bags.')
-    I.TextWrapped('Auto-equip sends real items to your own raid bots. MQ2Bot checks compatibility and confirms the empty slot before giving. Stop and inspect any interrupted transfer.')
+    I.TextWrapped('Auto-equip scans once at route start. Each give sends a real item and rechecks only its recipient. Failed gives return the drop to your bags when possible. Restart the route to include new bots.')
 end
 -- One text box accepts a pasted list. Nothing here touches the game.
 local function multiline(id,text,height)

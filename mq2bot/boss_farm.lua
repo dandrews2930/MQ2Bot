@@ -16,6 +16,9 @@ local Ready=require('readiness')
 local Emergency=require('emergency')
 local Recovery=require('recovery')
 local M={}
+local ZONE_SETTLE_MS=4000
+local RETARGET_MS=250
+local IDLE_MS=30000
 
 local function zone() return (T.Zone.ShortName() or ''):lower() end
 local function cursor() return (tonumber(T.Cursor.ID()) or 0)>0 end
@@ -32,6 +35,8 @@ end
 
 local function phase(f,key,note,now)
     f.phase,f.note,f.since=key,note,now
+    f.quietSince,f.interrupted,f.waitSince=nil,nil,nil
+    f.lastProgress,f.idleReason,f.travelProgress=now,nil,nil
 end
 local function log(s,f,msg)
     f.note=msg
@@ -52,6 +57,9 @@ end
 function M.pause(s)
     local f=s.farm
     if not f then return end
+    -- An interrupted startup scan has no item in flight. Discard its
+    -- incomplete roster and allow a fresh attempt on explicit resume.
+    if f.request and f.request.mode=='raid' then f.request=nil end
     f.review=f.review or f.request or f.pickup or s.transfer or cursor() or f.phase=='distribute'
     release(s,f)
 end
@@ -69,6 +77,7 @@ function M.resume(s,cfg)
         f.batch=nil
     end
     f.retry,f.since,f.checkAt=nil,mq.gettime(),nil
+    f.lastProgress,f.travelProgress=f.since,nil
     return true
 end
 function M.stop(s)
@@ -171,15 +180,21 @@ local function locate(f,name,now)
 end
 local function arrive(s,f,now,here)
     if f.expected and here~=f.expected then
-        if now-f.since>45000 or here~=f.from then return 'Unexpected zone. Expected '..f.expected..', got '..here end
+        if here~=f.from then return 'Unexpected zone. Expected '..f.expected..', got '..here end
         return
     end
-    if not f.settle then f.settle=now+2500 return end
-    if now<f.settle or not quiet() or not peaceful(s) then
+    if not f.settle or f.settleZone~=s.zoneKey then
+        f.settle,f.settleZone=now+ZONE_SETTLE_MS,s.zoneKey
+    end
+    if now<f.settle then
+        f.note=('Waiting for %s to load (%ds)'):format(here,math.ceil((f.settle-now)/1000))
+        return
+    end
+    if not quiet() or not peaceful(s) then
         if now-f.since>60000 then return 'Travel did not settle.' end
         return
     end
-    f.expected,f.from,f.settle,f.checkAt,f.scanned,f.busy=nil,nil,nil,nil,nil,nil
+    f.expected,f.from,f.settle,f.checkAt,f.busy=nil,nil,nil,nil,nil
     f.zone=s.zoneKey
     f.scan,f.searchAt,f.encounter=nil,nil,nil
     if here==f.plan.hub then
@@ -200,6 +215,30 @@ local function arrive(s,f,now,here)
         phase(f,'find','Checking players and bosses',now)
     else
         phase(f,'gate','Returning to hub before starting route',now)
+    end
+    if f.plan.give and not f.scanned and (f.phase=='porter' or f.phase=='find') then
+        phase(f,'scan','Preparing the raid gear scan',now)
+    end
+end
+
+local function scanRaid(s,f,now)
+    if not f.request then
+        if now-f.since>30000 then return 'Join a raid and stand still to scan route gear.' end
+        if (tonumber(T.Raid.Members()) or 0)<2 or not quiet() or not peaceful(s) or s.raidJob
+                or s.autoMem or s.buffWork then
+            f.note='Waiting for raid and character before the gear scan'
+            return
+        end
+        f.note='Scanning raid gear once for this route'
+    end
+    local ready,reason=Drops.scan(s,f,now)
+    if not ready then return reason end
+    log(s,f,'Route gear ready. '..s.gear.note)
+    if zone()==f.plan.hub then
+        phase(f,'porter','Finding '..f.plan.porter,now)
+    else
+        f.zoneReady=now+10000
+        phase(f,'find','Checking players and bosses',now)
     end
 end
 
@@ -223,12 +262,15 @@ local function porter(s,f,now)
         if not f.retry then
             mq.cmdf('/target id %d',id)
             f.retry=now+3000
-        elseif now>=f.retry then return 'Could not verify the porter target.' end
+        elseif now>=f.retry then f.note='Waiting for porter target' end
         return
     end
     if T.Target.Type()~='NPC' or (T.Target.CleanName() or ''):lower()~=f.plan.porter:lower() then return 'Porter changed.' end
     local distance=tonumber(u.Distance3D()) or math.huge
     if distance>15 or u.LineOfSight()==false then
+        f.travelProgress=f.travelProgress or {}
+        Nav.trackTravel(f.travelProgress,distance,now)
+        f.lastProgress=f.travelProgress.progress
         if not Nav.isActive('porter') and now>=(f.moveAt or 0) then
             local ok,reason=Nav.moveToSpawn(id,7,'porter',false)
             if not ok then return reason end
@@ -259,7 +301,7 @@ end
 
 local function leave(s,f,now)
     f.allowRaid=false
-    f.i,f.n,f.id,f.batch,f.boss,f.scanned=f.i+1,1,nil,nil,nil,nil
+    f.i,f.n,f.id,f.batch,f.boss=f.i+1,1,nil,nil,nil
     phase(f,'gate','Returning to '..f.plan.hub,now)
 end
 local function nextBoss(s,f,now)
@@ -272,11 +314,78 @@ local function stopFight(s,f)
     if f.combat then Combat.stop(s) f.combat=nil end
     f.targetAt=nil
 end
+
+-- Retry the current step, never the route. The normal phase handlers
+-- still validate destination, outsiders, targets and inventory on retry.
+local function recoverIdle(s,f,now,here)
+    local step=f.phase
+    if step=='wait' or step=='distribute' or step=='loot' or f.review or f.request
+            or f.pickup or s.transfer or s.gear.job or s.gear.request or s.raidJob
+            or s.maintenance or s.autoMem or s.buffWork or T.Me.Casting()
+            or not peaceful(s) or windows() or cursor()
+            or (T.Me.Moving() and not Nav.isActive('porter')) then
+        f.lastProgress=now
+        return
+    end
+    if now-f.lastProgress<IDLE_MS then return end
+    if step=='arrive' then
+        if not f.expected or here~=f.from or not quiet() then return end
+        step=f.expected==f.plan.hub and 'gate' or 'porter'
+        f.from,f.expected,f.settle=nil,nil,nil
+    elseif step=='porter' then
+        Nav.stopMovement('porter')
+        f.porter,f.retry,f.moveAt=nil,nil,nil
+    elseif step=='fight' then
+        stopFight(s,f)
+        local boss=f.encounter
+        if boss and boss.clearedAt then
+            boss.clearAt,boss.clearedAt=now,nil
+        end
+    elseif step=='find' then
+        if s.hold or Raid.holding(s,f.cfg,now) then return end
+        f.searchAt,f.scan=nil,nil
+    elseif step=='corpse' then
+        if not f.idleReason then return end
+    elseif step~='scan' and step~='gate' then return end
+    phase(f,step,'Resuming '..step,now)
+    log(s,f,'Resuming '..step..' after 30 seconds idle')
+end
+
 local function engage(s,f,id,now)
     if not f.combat then Combat.start(s,f.cfg) f.combat=true end
-    if tonumber(T.Target.ID())~=id then
+    local selected=tonumber(T.Target.ID()) or 0
+    local boss=f.encounter
+    if boss and boss.id==id and boss.clearAt then
+        if selected~=0 and selected~=id then return 'Target changed during bot summon.' end
+        if now<boss.clearAt then return end
+        boss.clearAt,boss.clearedAt=nil,now
+        f.note='Clearing target before retargeting '..f.boss
+        mq.cmd('/target clear')
+        return
+    end
+    if boss and boss.id==id and boss.clearedAt then
+        -- Require an observed clear, then a fresh selection of the original
+        -- live spawn. Never attack through a delayed or ignored command.
+        if selected~=0 and selected~=id then return 'Target changed during boss retarget.' end
+        if not f.targetAt then
+            if selected~=0 and now-boss.clearedAt>3000 then
+                f.note='Waiting for target clear. Retrying after 30 seconds idle.'
+                return
+            end
+            if selected~=0 or now-boss.clearedAt<RETARGET_MS then return end
+            f.note='Retargeting '..f.boss
+        elseif selected==id then
+            if now-f.targetAt<RETARGET_MS then return end
+            if key(T.Target.CleanName())~=key(f.boss) then return 'Boss identity changed.' end
+            boss.clearedAt=nil
+        end
+    end
+    if selected~=id then
         if f.targetAt then
-            if now-f.targetAt>3000 then return 'Target changed. Check the encounter.' end
+            if now-f.targetAt>3000 then
+                if selected~=0 or id~=f.id then return 'Target changed. Check the encounter.' end
+                f.note='Waiting for boss target. Retrying after 30 seconds idle.'
+            end
             return
         end
         f.targetAt=now
@@ -365,15 +474,36 @@ local function fight(s,f,now)
 end
 
 local function corpse(s,f,now)
-    if not peaceful(s) or not quiet() or s.raidJob or Raid.holding(s,f.cfg,now) then
-        if now-f.since>120000 then return 'Check combat, raid recovery or bags before looting.' end
+    if not peaceful(s) then
+        f.quietSince,f.waitSince=nil,nil
         return
     end
-    if now-f.since<1200 then return end
+    if not quiet() or s.raidJob or Raid.holding(s,f.cfg,now) then
+        f.quietSince=nil
+        f.waitSince=f.waitSince or now
+        if now-f.waitSince>120000 then return 'Check raid recovery or bags before looting.' end
+        return
+    end
+    f.waitSince=nil
+    f.quietSince=f.quietSince or now
+    if now-f.quietSince<1200 then return end
+    if f.batch and f.batch.finished then
+        phase(f,'distribute','Resuming equipment checks',now)
+        return
+    end
+    if f.idleReason then
+        f.note=('%s. Retrying in %ds'):format(f.idleReason,math.max(0,math.ceil((f.lastProgress+IDLE_MS-now)/1000)))
+        return
+    end
     local dead=T.Spawn('npccorpse id '..f.id)
     if tonumber(dead.ID())~=f.id or dead.Type()~='Corpse' then
-        if now-f.since<6000 then return end
+        if now-f.quietSince<6000 then return end
         log(s,f,'No NPC corpse for '..f.boss..' with the original spawn ID.')
+        if f.batch and #f.batch.queue>0 then
+            f.batch.finished,f.batch.revisit=true,nil
+            phase(f,'distribute','Checking equipment already collected',now)
+            return
+        end
         return nextBoss(s,f,now)
     end
     if Areas.destination(f.cfg,dead) then return 'Boss corpse or route is blacklisted.' end
@@ -394,8 +524,6 @@ local function distribute(s,f,now)
         log(s,f,'Finished '..f.boss..'. '..f.given..' verified handoffs this run.')
         return nextBoss(s,f,now)
     end
-    local ready,reason=Drops.scan(s,f,now)
-    if not ready then return reason end
     local done,why=Drops.distribute(s,f,now)
     if why then return why end
     if done then return nextBoss(s,f,now) end
@@ -410,11 +538,16 @@ local function occupied(s,f,now)
     -- Do not begin another pull, loot click or handoff after an arrival.
     -- Settle a command already issued before travelling.
     if f.request and f.request.mode=='give' and s.gear.job and s.gear.job.sent then
-        if now-f.request.at>20000 then return 'Check the last equipment handoff.' end
+        if now-f.request.at>20000 then Drops.skipGive(s,f,now,'Equipment verification timed out.') end
+        return
+    end
+    if f.pickup or (f.request and f.request.mode=='give') then
+        if f.request and f.request.ok then Drops.distribute(s,f,now)
+        else Drops.skipGive(s,f,now,'Player entered zone.') end
         return
     end
     if f.request and f.request.done and not f.request.ok then return f.request.message end
-    if f.pickup or cursor() and not s.transfer then return 'Player arrived during pickup. Check cursor before continuing.' end
+    if cursor() and not s.transfer then return 'Player arrived during pickup. Check cursor before continuing.' end
     if s.transfer and f.batch and not f.batch.finished then
         Loot.boss(s,f.cfg,f.batch,now)
         return
@@ -434,9 +567,12 @@ function M.tick(s,cfg,now)
     if f.profile~=Config.identity() then return 'Character changed.' end
     if s.groupAction or s.groupJob or s.raidRequest or s.keyJob then return 'Finish other bot commands first.' end
     local here=zone()
+    if f.phase=='arrive' or s.zoneKey==f.zone then recoverIdle(s,f,now,here) end
     if f.phase=='arrive' then return arrive(s,f,now,here) end
     if s.zoneKey~=f.zone then return 'Unexpected zone or instance change.' end
+    if f.returning then return Drops.stow(s,f,now,IDLE_MS) end
     if f.phase=='gate' then return gate(s,f,now) end
+    if f.phase=='scan' and here==f.plan.hub then return scanRaid(s,f,now) end
     if f.phase=='porter' then return porter(s,f,now) end
     if f.phase=='wait' then
         local left=math.ceil(f.plan.delay-(now-f.since)/1000)
@@ -451,6 +587,23 @@ function M.tick(s,cfg,now)
         f.checkAt=now+300
         if outside>0 or f.busy then return occupied(s,f,now) end
     end
+    if f.phase=='scan' then return scanRaid(s,f,now) end
+    if f.interrupted or (not peaceful(s) and (f.phase=='loot' or f.phase=='distribute')) then
+        if f.pickup or f.request then
+            if f.request and f.request.ok then Drops.distribute(s,f,now)
+            else Drops.skipGive(s,f,now,'Combat interrupted the give.') end
+            return
+        end
+        if cursor() and not s.transfer then return 'Unexpected item on cursor during combat.' end
+        if f.phase=='loot' then
+            f.interrupted=true
+            f.note='Combat interrupted loot. Checking the last drop.'
+            local ready,err=Loot.suspendBoss(s,f.cfg,f.batch,now)
+            if not ready then return err end
+        end
+        phase(f,'corpse','Waiting for combat to end before resuming '..f.boss,now)
+        return
+    end
     f.allowRaid=f.phase=='fight' or f.phase=='corpse' or f.phase=='find'
     if f.phase=='find' or f.phase=='fight' or f.phase=='corpse' then
         s.maintenance=false
@@ -459,7 +612,13 @@ function M.tick(s,cfg,now)
         if pause then return pause end
         if s.maintenance or s.raidJob then return end
         if f.phase~='fight' and s.addCount>0 then
+            f.quietSince,f.waitSince=nil,nil
             local id=Targets.find(s,f.cfg,true)
+            if not id and f.phase=='corpse' then
+                if f.combat then stopFight(s,f) end
+                f.note='Waiting for excluded attacker to clear before resuming loot'
+                return
+            end
             if not id then return 'Excluded attacker. Clear aggro before continuing.' end
             return engage(s,f,id,now)
         elseif f.phase~='fight' and f.combat then
@@ -471,13 +630,18 @@ function M.tick(s,cfg,now)
     if f.phase=='find' then return find(s,f,now) end
     if f.phase=='fight' then return fight(s,f,now) end
     if f.phase=='corpse' then return corpse(s,f,now) end
-    if not peaceful(s) then return 'Combat interrupted loot or gear. Check cursor before continuing.' end
     if f.phase=='loot' then
         f.batch=f.batch or Drops.batch(s,f)
         Loot.boss(s,f.cfg,f.batch,now)
         f.note=s.modules.loot.status
         if f.batch.finished then
             Loot.stop(s)
+            if f.batch.retryOpen then
+                phase(f,'corpse','Waiting to retry corpse',now)
+                f.idleReason=f.batch.error
+                f.batch.started,f.batch.finished,f.batch.error,f.batch.retryOpen=nil,nil,nil,nil
+                return
+            end
             if f.batch.error then return f.batch.error end
             phase(f,'distribute','Checking empty slots',now)
         end

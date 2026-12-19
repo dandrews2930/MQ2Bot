@@ -16,7 +16,8 @@ local M = {
 
 local ACQUIRE_INTERVAL = 750
 local ASSIST_INTERVAL = 1000
-local SUMMON_DELAY_MS = 500 -- wait after warping/arriving before ^summon all (use 5000 for 5s)
+local SUMMON_DELAY_MS = 500
+local BOSS_LANDING_MS = 2000
 local BOT_DELAY_MS = 500    -- wait between ^summon all and ^attack
 local NAV_GRACE_MS = 3000
 local RANGE_BUFFER = 2
@@ -132,6 +133,11 @@ local function fallbackDelay(cfg, fight)
     end
 end
 
+local function encounter(state,id)
+    local boss=state.farm and state.farm.encounter
+    if boss and boss.id==id then return boss end
+end
+
 -- Both the approach and the first swings can stall. Keep one allowance
 -- across the transition, and verify arrival on subsequent controller ticks.
 local function fallback(state, cfg, target, now, reason)
@@ -152,16 +158,13 @@ local function fallback(state, cfg, target, now, reason)
         return true
     end
     local fight = runtime.fight
+    local boss = encounter(state,target.id)
+    if boss then boss.warpAt=now end
     fight.warped, fight.confirm, fight.refused = true, now + NAV_GRACE_MS, nil
     fight.hp, fight.stepUntil, runtime.facedTargetId = nil, nil, 0
     state.modules.combat.status = 'Checking warp to ' .. target.name
     state.addLog('warn', 'Melee warp to ' .. target.name .. ' - ' .. reason)
     return true
-end
-
-local function encounter(state,id)
-    local boss=state.farm and state.farm.encounter
-    if boss and boss.id==id then return boss end
 end
 
 local function approach(state, cfg, target, range, now, blocked)
@@ -283,6 +286,13 @@ local function pullHome(state,cfg,target,now)
     return true
 end
 
+local function summonBots(state,boss,target,now)
+    runtime.orders = {id = target.id, attackAt = now + BOT_DELAY_MS}
+    if boss then boss.orders=runtime.orders end
+    mq.cmd('/say ^summon all')
+    state.addLog('info', 'Summoning bots for ' .. target.name)
+end
+
 local function orderBots(state, cfg, target, now, ranged)
     local boss=encounter(state,target.id)
     if not cfg.combat.useBots or (not boss and not ranged and not mq.TLO.Me.Combat()) then return end
@@ -298,10 +308,7 @@ local function orderBots(state, cfg, target, now, ranged)
         return
     end
     if not runtime.orders then
-        runtime.orders = {id = target.id, attackAt = now + BOT_DELAY_MS}
-        if boss then boss.orders=runtime.orders end
-        mq.cmd('/say ^summon all')
-        state.addLog('info', 'Summoning bots for ' .. target.name)
+        summonBots(state,boss,target,now)
     elseif runtime.orders.attackAt and now >= runtime.orders.attackAt then
         runtime.orders.attackAt = nil
         mq.cmd('/say ^attack')
@@ -365,6 +372,20 @@ local function engageTarget(state, cfg, target, now)
         runtime.arrived = {id=target.id, at=now}
         stopApproach()
         runtime.facedTargetId = 0
+    end
+    -- Start the delay on confirmed arrival, not the /warp command. The
+    -- route handles target clear and reacquisition before the next tick
+    -- can start melee, rotation, damage timeout or the bot attack order.
+    if boss and boss.warpAt and not boss.orders then
+        boss.summonAt=boss.summonAt or now+BOSS_LANDING_MS
+        if now<boss.summonAt or mq.TLO.Me.Moving() or mq.TLO.Me.Casting() then
+            state.modules.combat.status='Waiting to summon at '..target.name
+            return
+        end
+        summonBots(state,boss,target,now)
+        boss.clearAt=now+BOT_DELAY_MS
+        state.modules.combat.status='Summoning bots for '..target.name
+        return
     end
     Session.track(state, target, now)
     local hp = fight.hp
