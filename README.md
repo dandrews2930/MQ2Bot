@@ -1,6 +1,8 @@
-# MQ2Bot 2.4.3
+# MQ2Bot 2.4.4
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.4.4** · The AA picker now browses activated AAs across all classes, independent of the character running MQ2Bot.
 
 **New in 2.4.3** · After a warped corpse rejects the first loot request as too far away, MQ2Bot runs `#corpsefix` and retries that same corpse before moving on.
 

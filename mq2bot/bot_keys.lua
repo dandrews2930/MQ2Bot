@@ -117,7 +117,7 @@ local function stepLine(step,check)
     local id=step.id
     if check then
         if step.aa then
-            local ok,ability=pcall(function() return T.Me.AltAbility(step.name) end)
+            local ok,ability=pcall(function() return T.AltAbility(step.id) end)
             local actual=ok and ability and tonumber(ability.ID()) or nil
             if actual==id then id=actual else id=nil end
         else id=verify(step) end
@@ -299,7 +299,7 @@ local function send(state,cfg,now)
             for i,e in ipairs(job.entries) do
                 local id
                 if e.aa then
-                    local ok,ability=pcall(function() return T.Me.AltAbility(e.name) end)
+                    local ok,ability=pcall(function() return T.AltAbility(e.id) end)
                     local actual=ok and ability and tonumber(ability.ID()) or nil
                     if actual and actual==e.id then id=actual end
                 else id=verify(e) end
@@ -332,27 +332,60 @@ end
 
 -- Use the current client's spell file as a name index. Check results against
 -- the active spell TLO so ranks, levels and IDs follow the server's data.
-local catalog,source
+local catalog,source,aaCatalog
+local AA_SCAN_LIMIT=65535
+local function scanAAs(q)
+    if aaCatalog then
+        for _,entry in ipairs(aaCatalog) do
+            if q.query=='' or entry.name:lower():find(q.query,1,true) or entry.id==tonumber(q.text) then
+                q.rows[#q.rows+1]=entry
+            end
+        end
+        q.done=q.query~='' and (#q.rows..' matches') or (#q.rows..' activated AAs')
+        return
+    end
+    q.catalogRows=q.catalogRows or {}
+    local started=os.clock()
+    local budget=0.004 -- Keep the full AA database scan responsive in the draw loop.
+    while q.aaIndex<=AA_SCAN_LIMIT and os.clock()-started<budget do
+        local id=q.aaIndex
+        q.aaIndex=id+1
+        local ok,ability=pcall(function() return T.AltAbility(id) end)
+        if ok and ability then
+            local valid,actual,name,passive=pcall(function()
+                return tonumber(ability.ID()),ability.Name(),ability.Passive()
+            end)
+            if valid and actual==id and type(name)=='string' and name~='' and name~='NULL'
+                    and passive==false and not q.seen[id]
+                    and (q.query=='' or name:lower():find(q.query,1,true) or id==tonumber(q.text)) then
+                q.seen[id]=true
+                local row={id=id,name=name,aa=true}
+                q.catalogRows[#q.catalogRows+1]=row
+                if q.query=='' or name:lower():find(q.query,1,true) or id==tonumber(q.text) then
+                    q.rows[#q.rows+1]=row
+                end
+            end
+        end
+    end
+    q.status=('Scanning all-class AAs (%d / %d)'):format(math.min(q.aaIndex-1,AA_SCAN_LIMIT),AA_SCAN_LIMIT)
+    if q.aaIndex>AA_SCAN_LIMIT then
+        aaCatalog=q.catalogRows
+        q.catalogRows=nil
+        q.done=q.query~='' and (#q.rows..' matches') or (#q.rows..' activated AAs')
+        table.sort(q.rows,function(a,b) return a.name==b.name and a.id<b.id or a.name<b.name end)
+    end
+end
 local function closeFile()
     if source then source:close() source=nil end
 end
 function M.reset(state)
     closeFile()
     if catalog and not catalog.ready then catalog=nil end
+    aaCatalog=nil
     state.keyJob,state.botSearch,state.keyStatus=nil,nil,nil
     state.keyTimers=setmetatable({},{__mode='k'})
 end
 local function addResult(q,key)
-    if q.kind=='AA' then
-        local name=tidy(q.text)
-        if name=='' then return end
-        local ok,ability=pcall(function() return T.Me.AltAbility(name) end)
-        local id=ok and ability and tonumber(ability.ID()) or nil
-        if not id or id<1 then return end
-        q.rows[1]={name=name,id=id,aa=true}
-        q.seen[id]=true
-        return
-    end
     local s,name,id=spell(key)
     if not s or q.seen[id] or (type(key)=='number' and key~=id) then return end
     if q.query~='' and not name:lower():find(q.query,1,true) and id~=tonumber(q.query) then return end
@@ -368,13 +401,18 @@ function M.search(state,query,class,cap,kind)
     state.botSearch={query=query:lower(),text=query,class=class,cap=cap or 0,kind=kind,rows={},seen={},i=1}
     if kind=='AA' then
         local q=state.botSearch
-        if query=='' then q.done='Enter an AA name to check this character.'
-        else addResult(q,query); q.done=#q.rows..' available AAs' end
+        q.aaIndex=1
+        q.status='Scanning all-class AAs...'
     end
 end
 local function scan(state)
     local q=state.botSearch
-    if not q or q.done then return end
+    if not q then return end
+    if q.kind=='AA' then
+        if not q.done then scanAAs(q) end
+        return
+    end
+    if q.done then return end
     if not q.started then
         q.started=true
         if q.query=='' and not q.class then q.done='Enter a name or select a class.' return end

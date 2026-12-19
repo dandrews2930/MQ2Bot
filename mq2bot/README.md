@@ -1,4 +1,4 @@
-# MQ2Bot 2.4.3
+# MQ2Bot 2.4.4
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -290,13 +290,13 @@ Manual buttons send a command when clicked, even if the controller is idle or au
 
 ### Make a spell, discipline or AA button
 
-1. Open **Bots → Spells** or click **+ Key** on the bar. Choose **Both**, **Spell**, **Disc** or **AA**. Click **Find Cleaving Rage** for the Berserker example. For spells and disciplines, select a class, enter part of a name, and choose the desired rank. For an AA, enter its full name (for example, **Auspice of the Hunter**) and click **Search**; MQ2Bot checks the AA ID from MacroQuest.
+1. Open **Bots → Spells** or click **+ Key** on the bar. Choose **Both**, **Spell**, **Disc** or **AA**. Click **Find Cleaving Rage** for the Berserker example. For spells and disciplines, select a class, enter part of a name, and choose the desired rank. For AAs, leave the search blank to browse activated abilities across classes, or enter part of a name such as **Auspice of the Hunter** to narrow the list. The recipient class sets which bots receive the AA order.
 2. Select the result, then check **Send to**. Choose **Berserker**, **All spawned bots** or a single bot by name. Review the generated command underneath. You can enter a shorter button label.
 3. Click **Add to bar** to save the button for the active profile. This does not cast. Click the new button to send the request. Its recipient stays fixed when the top selector changes.
 
 You can store 18 buttons. The compact bar shows six per page. **Orders** lets you reorder or remove buttons. An EQ social can run `/mq2bot key 1` to activate the first saved button. Changing the order also changes button numbers.
 
-The spell picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. AA searches use MacroQuest's AltAbility data. AA buttons and sequence steps send `^cast aa <ID> <recipient>`; spells and disciplines use `^cast spellid <ID> <recipient>`. EQEmu can disable commanded AA casts with its `AllowCastAAs` rule. When enabled, the server checks each bot's AA rank, cooldown and ability to cast. The command status reports a request, not a successful cast.
+The spell picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. AA browsing scans MacroQuest's full [AltAbility catalog](https://docs.macroquest.org/reference/top-level-objects/tlo-altability/) in small time slices, so it includes other classes' AAs without freezing the interface. It lists activated entries and filters them by name when you type. AA buttons and sequence steps send `^cast aa <ID> <recipient>`; spells and disciplines use `^cast spellid <ID> <recipient>`. EQEmu can disable commanded AA casts with its `AllowCastAAs` rule. When enabled, the server checks each bot's AA rank, cooldown and ability to cast. The command status reports a request, not a successful cast.
 
 ### Hotkey cooldowns
 

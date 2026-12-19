@@ -403,10 +403,10 @@ local function search(s)
     Keys.search(s,ui.query,ui.filterClass,ui.cap,ui.kind)
 end
 local function spellPage(s,cfg)
-    I.TextWrapped('Search spells and disciplines from your client file. Choose AA to check an activated AA by name against this character.')
+    I.TextWrapped('Search spells and disciplines from your client file. Choose AA to browse activated AAs across all classes; enter a name to narrow the list.')
     I.SetNextItemWidth(209)
     local changed
-    ui.query,changed=I.InputTextWithHint('##spell_search',ui.kind=='AA' and 'Activated AA name' or 'Spell or discipline name',ui.query)
+    ui.query,changed=I.InputTextWithHint('##spell_search',ui.kind=='AA' and 'Filter activated AAs (optional)' or 'Spell or discipline name',ui.query)
     if changed then ui.due=mq.gettime()+350 end
     I.SameLine()
     I.SetNextItemWidth(137)
@@ -445,13 +445,13 @@ local function spellPage(s,cfg)
     if ui.due and mq.gettime()>=ui.due then search(s) ui.due=nil end
     local q=s.botSearch
     if not q then return end
-    I.SeparatorText('Client matches')
+    I.SeparatorText(q.kind=='AA' and 'Activated AA matches' or 'Client matches')
     local count=math.max(1,math.ceil(#q.rows/5))
     if I.SmallButton('<##results') then ui.searchPage=math.max(1,ui.searchPage-1) end
     I.SameLine()
     if I.SmallButton('>##results') then ui.searchPage=math.min(count,ui.searchPage+1) end
     I.SameLine()
-    I.TextDisabled('%d / %d   %s',ui.searchPage,count,q.done or 'Scanning...')
+    I.TextDisabled('%d / %d   %s',ui.searchPage,count,q.done or q.status or 'Scanning...')
     for i=(ui.searchPage-1)*5+1,math.min(ui.searchPage*5,#q.rows) do
         local e=q.rows[i]
         local row=('%s   %s   %s    /    ID %d'):format(e.aa and 'AA' or e.disc and 'Disc' or 'Spell',e.level and 'Lv '..e.level or '',e.name,e.id)
