@@ -14,6 +14,7 @@ function M.init(cfg)
     M.zoneProfileKey,M.zoneName,M.zoneId,M.zoneProfileNote=nil,nil,nil,nil
     M.watch,M.notifications,M.monitorRequest=nil,{drops={},queue={}},nil
     require('bot_keys').reset(M)
+    M.botBurn,M.botBurnStatus=nil,'Off'
     require('raid_tools').reset(M)
     M.resting, M.sat, M.seatAt, M.standAt = {},nil,nil,0
     M.hold, M.recovering, M.atLimit, M.checkParty, M.groupHold = nil,nil,false,0,nil

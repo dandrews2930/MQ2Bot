@@ -121,6 +121,9 @@ local function handleCommand(...)
     elseif sub == 'key' then
         local op=(args[2] or ''):lower()
         Keys.request(State,cfg,tonumber(op) or op,{mode='all'})
+    elseif sub == 'burn' then
+        local ok,message=Keys.triggerBurn(State,cfg)
+        if not ok then State.addLog('warn',message) end
     elseif sub == 'radar' then
         UI.openRadar(State,cfg)
     elseif sub == 'classic' or sub == 'moonlit' then

@@ -431,6 +431,36 @@ local function spellPage(s,cfg,autoMode)
             I.PopID()
         end
         I.TextDisabled('Set cooldown to 0 to retry every half second. The EQEmu command does not report whether a bot accepted the cast.')
+        I.SeparatorText('Burn sequence')
+        local burn=cfg.botKeys.burn
+        burn.pins=burn.pins or {}
+        burn.requireNamed=I.Checkbox('Require named target',burn.requireNamed~=false)
+        I.SameLine()
+        if I.Button('Trigger Burn') then
+            local ok,msg=Keys.triggerBurn(s,cfg)
+            ui.note=msg
+            if not ok then s.addLog('warn',msg) end
+        end
+        if s.botBurn then
+            I.SameLine()
+            if I.SmallButton('Cancel Burn') then Keys.cancelBurn(s,'Burn cancelled by user.') end
+        end
+        I.TextWrapped('%s',s.botBurnStatus or 'Burn starts only when you click Trigger Burn or use /mq2bot burn.')
+        for i,p in ipairs(burn.pins) do
+            I.PushID('burn'..i)
+            if I.SmallButton('Up') and i>1 then burn.pins[i],burn.pins[i-1]=burn.pins[i-1],p save(s) end
+            I.SameLine()
+            if I.SmallButton('Down') and i<#burn.pins then burn.pins[i],burn.pins[i+1]=burn.pins[i+1],p save(s) end
+            I.SameLine()
+            if I.SmallButton('Remove') then table.remove(burn.pins,i) save(s) I.PopID() break end
+            I.SameLine()
+            local _,who=Keys.recipient(p.who)
+            I.Text('%s  /  %s',p.name,who or 'Choose recipient')
+            I.SameLine()
+            local waitAfter,waitChanged=I.InputInt('Wait after (s)##burn',tonumber(p.waitAfter) or 0)
+            if waitChanged then p.waitAfter=math.max(0,math.min(3600,waitAfter)) save(s) end
+            I.PopID()
+        end
         I.SeparatorText('Add an AA by ID')
         I.TextWrapped('Use this for an AA that is not available in the client character list. Enter the AA ID and choose the bot class above.')
         I.SetNextItemWidth(190)
@@ -442,6 +472,12 @@ local function spellPage(s,cfg,autoMode)
         I.SameLine()
         if I.Button('Add AA##auto') then
             local ok,msg=Keys.autoPin(auto,{id=ui.autoAAId,name=ui.autoAAName,aa=true},ui.cast,'')
+            ui.note=msg
+            if ok then ui.autoAAName,ui.autoAAId='',0 save(s) end
+        end
+        I.SameLine()
+        if I.Button('Add AA to Burn##auto') then
+            local ok,msg=Keys.burnPin(burn,{id=ui.autoAAId,name=ui.autoAAName,aa=true},ui.cast,'')
             ui.note=msg
             if ok then ui.autoAAName,ui.autoAAId='',0 save(s) end
         end
@@ -519,6 +555,14 @@ local function spellPage(s,cfg,autoMode)
         local ok,msg=Keys.pin(cfg.botKeys,e,ui.cast,ui.label)
         ui.note=msg
         if ok then ui.pageKeys=math.ceil(#cfg.botKeys.pins/6) save(s) end
+    end
+    if autoMode then
+        I.SameLine()
+        if I.Button('Add to Burn') then
+            local ok,msg=Keys.burnPin(cfg.botKeys.burn,e,ui.cast,ui.label)
+            ui.note=msg
+            if ok then save(s) end
+        end
     end
     I.SameLine()
     if not autoMode and I.Button('Add to sequence') then

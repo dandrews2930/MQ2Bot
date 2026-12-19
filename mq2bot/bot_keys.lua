@@ -121,6 +121,25 @@ function M.autoPin(auto,entry,who,label)
         cooldown=aa and 60 or nil}
     return true,'Added '..entry.name..' to Bot Auto.'
 end
+function M.burnPin(burn,entry,who,label)
+    local selector=M.recipient(who)
+    if not selector or not entry or not entry.name or not entry.id then return nil,'Choose an ability and recipient.' end
+    if type(entry.id)~='number' or entry.id<1 or entry.id%1~=0 or not validActionName(entry.name) then
+        return nil,'Enter an exact ability name and a positive ID.'
+    end
+    burn.pins=burn.pins or {}
+    for _,p in ipairs(burn.pins) do
+        if p.id==entry.id and p.aa==(entry.aa==true) and M.recipient(p.who)==selector then
+            return nil,'That action is already in the Burn list.'
+        end
+    end
+    if #burn.pins>=50 then return nil,'The Burn list supports up to 50 actions.' end
+    label=tidy(label)
+    if #label>32 or label:find('[%c#]') then return nil,'Use a label of up to 32 characters without #.' end
+    burn.pins[#burn.pins+1]={id=entry.id,name=entry.name,label=label~='' and label or entry.name,
+        who={mode=who.mode,class=who.class,name=who.name},disc=entry.disc,aa=entry.aa==true,waitAfter=0}
+    return true,'Added '..entry.name..' to the Burn list.'
+end
 M.heals={
     {key='hotheals',label='Heal over time',short='HoT'},
     {key='fastheals',label='Fast heals',short='Fast'},
@@ -358,7 +377,7 @@ local function autoUse(state,cfg,now)
     if T.EverQuest.GameState()~='INGAME' or me.Zoning() or (tonumber(me.ID()) or 0)<=0
         or not cfg.profile or cfg.profile~=Config.identity() then return end
     if me.Combat()~=true and me.CombatState()~='COMBAT' then state.botAutoStatus='Waiting for combat' return end
-    if state.keyJob or me.Dead() or me.Hovering() then return end
+    if state.keyJob or state.botBurn or me.Dead() or me.Hovering() then return end
     local target=T.Target
     local targetID=tonumber(target.ID()) or 0
     if targetID<=0 or target.Type()~='NPC' or target.Dead()~=false then
@@ -392,6 +411,97 @@ local function autoUse(state,cfg,now)
     end
     state.botAutoStatus='Waiting for actions to be ready'
     runtime.nextAt=now+250
+end
+
+function M.triggerBurn(state,cfg)
+    local burn=cfg.botKeys and cfg.botKeys.burn
+    if state.botBurn then return false,'A Burn sequence is already running.' end
+    if not burn or type(burn.pins)~='table' or #burn.pins==0 then
+        state.botBurnStatus='Add actions to the Burn list first.'
+        return false,state.botBurnStatus
+    end
+    local me,target=T.Me,T.Target
+    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or me.Dead() or me.Hovering()
+        or not cfg.profile or cfg.profile~=Config.identity() then
+        state.botBurnStatus='Burn requires the active character in game.'
+        return false,state.botBurnStatus
+    end
+    if me.Combat()~=true and me.CombatState()~='COMBAT' then
+        state.botBurnStatus='Enter combat before triggering Burn.'
+        return false,state.botBurnStatus
+    end
+    local id=tonumber(target.ID()) or 0
+    if id<=0 or target.Type()~='NPC' or target.Dead()~=false then
+        state.botBurnStatus='Target a living named NPC before triggering Burn.'
+        return false,state.botBurnStatus
+    end
+    if burn.requireNamed~=false and target.Named()~=true then
+        state.botBurnStatus='The target is not marked as named. Turn off Require named target to use Burn here.'
+        return false,state.botBurnStatus
+    end
+    local pins={}
+    for i,pin in ipairs(burn.pins) do pins[i]=pin end
+    state.botBurn={index=1,pins=pins,nextAt=mq.gettime(),target=id,name=target.CleanName(),
+        zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance()),profile=cfg.profile}
+    state.botBurnStatus='Burn started on '..(target.CleanName() or 'target')
+    return true,state.botBurnStatus
+end
+
+function M.cancelBurn(state,message)
+    if not state.botBurn then return false end
+    state.botBurn=nil
+    state.botBurnStatus=message or 'Burn cancelled.'
+    return true
+end
+
+local function burnTick(state,cfg,now)
+    local job=state.botBurn
+    if not job then return end
+    local me,target=T.Me,T.Target
+    local zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance())
+    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or me.Dead() or me.Hovering()
+        or Config.identity()~=job.profile or cfg.profile~=job.profile or zone~=job.zone then
+        M.cancelBurn(state,'Burn cancelled: character or zone changed.')
+        return
+    end
+    if (tonumber(target.ID()) or 0)~=job.target or target.Type()~='NPC' or target.Dead()~=false
+        or target.CleanName()~=job.name then
+        M.cancelBurn(state,'Burn cancelled: target changed or died.')
+        return
+    end
+    local burn=cfg.botKeys.burn
+    if burn.requireNamed~=false and target.Named()~=true then
+        M.cancelBurn(state,'Burn cancelled: target is no longer marked named.')
+        return
+    end
+    if state.keyJob then state.botBurnStatus='Waiting for the current bot order' return end
+    if now<job.nextAt then
+        local pin=job.pins[job.index]
+        state.botBurnStatus=('Next: %s in %ds'):format(pin and pin.name or 'action',math.ceil((job.nextAt-now)/1000))
+        return
+    end
+    local pin=job.pins[job.index]
+    if not pin then
+        M.cancelBurn(state,'Burn sequence complete.')
+        return
+    end
+    local selector=M.recipient(pin.who)
+    local id
+    if pin.aa then id=type(pin.id)=='number' and pin.id>0 and pin.id%1==0 and pin.id
+    else id=verify(pin) end
+    if not selector or not id then
+        M.cancelBurn(state,'Burn cancelled: '..(pin.name or 'action')..' is invalid. Check the action in Bot Auto.')
+        return
+    end
+    if (tonumber(T.Target.ID()) or 0)~=job.target or target.Dead()~=false then
+        M.cancelBurn(state,'Burn cancelled: target changed or died.')
+        return
+    end
+    mq.cmd('/say ^'..(pin.aa and 'cast aa ' or 'cast spellid ')..id..' '..selector)
+    job.index=job.index+1
+    job.nextAt=now+math.max(500,(tonumber(pin.waitAfter) or 0)*1000)
+    if job.index>#job.pins then M.cancelBurn(state,'Burn sequence complete.')
+    else state.botBurnStatus=('Sent %s; next action queued.'):format(pin.name) end
 end
 
 -- Use the current client's spell file as a name index. Check results against
@@ -449,6 +559,7 @@ function M.reset(state)
     state.keyJob,state.botSearch,state.keyStatus=nil,nil,nil
     state.keyTimers=setmetatable({},{__mode='k'})
     state.botAuto=nil
+    state.botBurn,state.botBurnStatus=nil,'Off'
 end
 local function addResult(q,key)
     local s,name,id=spell(key)
@@ -550,6 +661,8 @@ end
 function M.tick(state,cfg)
     local ok,err=pcall(send,state,cfg,mq.gettime())
     if not ok then state.keyJob=nil notice(state,'Command unavailable. '..tostring(err)) end
+    local burnOK,burnErr=pcall(burnTick,state,cfg,mq.gettime())
+    if not burnOK then M.cancelBurn(state,'Burn stopped after an error: '..tostring(burnErr)) end
     local autoOK,autoErr=pcall(autoUse,state,cfg,mq.gettime())
     if not autoOK then state.botAutoStatus='Paused: '..tostring(autoErr) end
     if state.botSearch and not state.botSearch.done then
