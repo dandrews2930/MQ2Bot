@@ -1,6 +1,8 @@
-# MQ2Bot 2.4.6
+# MQ2Bot 2.4.7
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.4.7** · Fixed Bot Auto AA entry validation so valid names and IDs add without stopping the UI.
 
 **New in 2.4.6** · Configure bot spells, disciplines and AAs to trigger during your combat even when the main controller is stopped.
 

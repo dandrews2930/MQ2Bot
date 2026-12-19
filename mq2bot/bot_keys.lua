@@ -9,6 +9,10 @@ M.classes={'Warrior','Cleric','Paladin','Ranger','Shadow Knight','Druid','Monk',
 M.short={'WAR','CLR','PAL','RNG','SHD','DRU','MNK','BRD','ROG','SHM','NEC','WIZ','MAG','ENC','BST','BER'}
 M.actions={attack='attack',summon='summon',guard='guard',follow='guard clear',hold='hold',release='hold clear'}
 local function tidy(text) return (text or ''):match('^%s*(.-)%s*$') end
+local function validActionName(name)
+    return type(name)=='string' and #name<=120 and name:find('%a')
+        and name:match("^[%w '.(),:+%-]+$")~=nil
+end
 function M.valid(name)
     return type(name)=='string' and #name<=63 and name:match('^%a+$')~=nil
 end
@@ -99,7 +103,7 @@ end
 function M.autoPin(auto,entry,who,label)
     local selector=M.recipient(who)
     if not selector or not entry or not entry.name or not entry.id then return nil,'Choose an ability and recipient.' end
-    if type(entry.id)~='number' or entry.id<1 or entry.id%1~=0 or not M.validName(entry.name) then
+    if type(entry.id)~='number' or entry.id<1 or entry.id%1~=0 or not validActionName(entry.name) then
         return nil,'Enter an exact ability name and a positive ID.'
     end
     auto.pins=auto.pins or {}
