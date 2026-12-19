@@ -166,12 +166,6 @@ local function needStats(item,roguePrimary)
         or roguePrimary and (not item.weaponType or Items.piercing(item) and not item.backstab))
 end
 local function complete(s,j)
-    if j.bags then
-        if not next(j.bags.scanned) then return finish(s,'No owned raid bots scanned in zone.',true) end
-        j.phase,j.details='bags',false
-        s.gear.note='Checking allowed bags for upgrades'
-        return
-    end
     local msg=('Scanned %d bots. %d unavailable.'):format(j.done,j.skipped)
     if j.onlyStats then msg='Stat check complete.' end
     if #j.links>0 then
@@ -225,7 +219,7 @@ local function start(s,cfg,req,now)
     if req.mode=='bags' or req.mode=='bagReview' then
         local err=BagUpgrades.begin(s,cfg,j,req)
         if err then return finish(s,err,true) end
-        if req.mode=='bagReview' then return end
+        return
     end
     if j.onlyStats then
         for key,b in pairs(g.bots) do
@@ -241,7 +235,7 @@ local function start(s,cfg,req,now)
         return finish(s,'Choose one unstacked item and its recipient.',true)
     end
     if not next(s.liveBots.raid) then return finish(s,'Join a raid to scan your bots.',true) end
-    g.note='Checking your bots with ^botlist...'
+    g.note=j.give and ('Confirming ownership of '..j.name..'...') or 'Checking your bots with ^botlist...'
     mq.cmd('/say ^botlist')
 end
 
@@ -304,7 +298,6 @@ local function remember(s,j)
     if j.routeRequest and not j.give then
         j.routeRequest.scanned[j.key]=j.spawn
     end
-    if j.bags and not j.give then j.bags.scanned[j.key]=j.spawn end
     s.comparison=nil
 end
 

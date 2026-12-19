@@ -244,7 +244,7 @@ local function bagResults(s,cfg,g)
     end
 end
 
-local function bagPane(s,cfg,g,ui)
+local function bagPane(s,cfg,g)
     if g.job then
         if I.Button('Stop bag upgrades') then g.request={mode='cancel'} end
         if g.job.bags then I.SameLine() I.TextDisabled('%s',BagUpgrades.progress(g.job.bags)) end
@@ -257,8 +257,10 @@ local function bagPane(s,cfg,g,ui)
         I.SameLine()
         if I.Button(g.showPacks and 'Show results' or 'Choose bags') then g.showPacks=not g.showPacks end
     end
-    I.TextWrapped('%s',g.note)
-    if not g.showPacks and g.bagReport then bagResults(s,cfg,g) return end
+    if not g.showPacks then
+        I.TextWrapped('%s',g.note)
+        if g.bagReport then bagResults(s,cfg,g) return end
+    end
     I.SeparatorText('Allowed bags')
     I.TextWrapped('Check bags containing gear for your bots. Selections save by pack number and bag type.')
     if next(cfg.raid.gearBags) and I.SmallButton('Clear bag selections') then
@@ -278,12 +280,14 @@ local function bagPane(s,cfg,g,ui)
     if not g.packs then I.TextDisabled('Reading pack slots...')
     elseif #g.packs==0 then I.TextDisabled('No carried bags found.') end
     I.Separator()
-    ui.details=I.Checkbox('Open item links for stats',ui.details)
+    local saved=BagUpgrades.saved(s)
+    I.TextDisabled('Saved MQ2Bot scans for %d raid bots here. Only recipients are rechecked.',saved)
     I.TextWrapped('Scan and equip sends real items to your raid bots and can replace worn gear. Possible upgrades for you stay in your bags for review under YOU.')
     if s.farm or (s.engaged and not s.paused) then I.TextDisabled('Stop Boss Farm or pause hunting first.')
+    elseif saved==0 then I.TextWrapped('Use Back to upgrades, then Scan raid to save gear for the bots here.')
     elseif n==0 then I.TextDisabled('Choose at least one bag.')
     elseif not g.request and I.Button('Scan and equip') then
-        g.request={mode='bags',details=ui.details}
+        g.request={mode='bags'}
         g.showPacks=false
     end
 end
@@ -292,7 +296,7 @@ function M.draw(s,cfg,ui)
     s.gearSeen=mq.gettime()
     D.choose(cfg.ui)
     local g,c=s.gear,s.comparison
-    if g.bagPane then return bagPane(s,cfg,g,ui) end
+    if g.bagPane then return bagPane(s,cfg,g) end
     local id=c and c.id or 0
     if ui.id~=id or (id~=0 and not Items.sameStack(ui.item,c.item)) then
         ui.id,ui.item,ui.pick,ui.page,ui.bot=id,c and c.item,nil,1,nil

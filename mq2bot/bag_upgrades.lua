@@ -55,6 +55,21 @@ local function snapshot(cfg)
     return queue
 end
 
+-- Only MQ2Bot's completed profile scans have a verified equipment layout.
+-- Pair them with today's live spawn IDs, never an imported or planned roster.
+function M.saved(s,spawns)
+    local count=0
+    for key,b in pairs(s.gear.bots) do
+        local live=s.liveBots.raid[key]
+        if b.owned and b.scanned and b.items and live and live.here and not live.dead
+                and (live.id or 0)>0 and (not live.class or live.class==b.class) then
+            if spawns then spawns[key]=live.id end
+            count=count+1
+        end
+    end
+    return count
+end
+
 function M.begin(s,cfg,j,req)
     if s.farm then return 'Stop Boss Farm before scanning bags.' end
     if req.mode=='bagReview' then
@@ -67,11 +82,20 @@ function M.begin(s,cfg,j,req)
         j.phase='bags'
         return
     end
+    local scanned={}
+    local count=M.saved(s,scanned)
+    s.gear.bagReport=nil
+    if count==0 then
+        s.gear.showPacks=true
+        return 'No saved scans for raid bots here. Use Back to upgrades, then Scan raid.'
+    end
     local queue=snapshot(cfg)
     local r={rows={},zone=s.zoneKey,profile=cfg.profile,given=0,total=#queue}
     s.gear.bagReport=r
     if #queue==0 then return 'No single wearable items in the allowed bags. Check your bag selections.' end
-    j.bags={queue=queue,index=1,report=r,scanned={}}
+    j.bags={queue=queue,index=1,report=r,scanned=scanned}
+    j.phase='bags'
+    s.gear.note=('Comparing bag items with %d saved bot scans.'):format(count)
 end
 
 local function personal(c,unit)

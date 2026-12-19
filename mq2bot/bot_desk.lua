@@ -582,7 +582,7 @@ function M.draw(s,cfg)
     elseif ui.page=='Groups' then Panels.bots(s,cfg)
     elseif ui.page=='Raid' then raidPage(s,cfg)
     else GearView.draw(s,cfg,ui.gear) end
-    if ui.page=='Raid' or ui.page=='Upgrades' then
+    if ui.page=='Raid' or (ui.page=='Upgrades' and not s.gear.bagPane) then
         if I.SmallButton('Refresh EmuBot') then s.refreshBots=true end
         I.SameLine() I.TextDisabled('%s',s.cacheNote or 'Reading local roster...')
         if ui.page=='Raid' and s.raidNote then I.TextWrapped('%s',s.raidNote) end
