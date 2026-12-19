@@ -28,6 +28,7 @@ local Notify = require('notifications')
 local Zones = require('zone_profiles')
 local Watch = require('spawn_watch')
 local Timers = require('raid_timers')
+local Loot = require('loot')
 
 local cfg = Config.load()
 local function initialize()
@@ -201,6 +202,7 @@ mq.event('MQ2BotSlain', 'You have slain #1#!', function(_, name) Session.slain(S
 mq.event('MQ2BotSight', 'You cannot see your target#*#', Combat.blockedSwing)
 mq.event('MQ2BotSightAlt', "You can't see your target#*#", Combat.blockedSwing)
 mq.event('MQ2BotReach', 'Your target is too far away#*#', Combat.blockedSwing)
+mq.event('MQ2BotLootRange', 'You are too far away to loot that corpse#*#', function() Loot.corpseTooFar(State) end)
 
 -- Rendering is registered separately from the controller loop. Do not call
 -- mq.delay or blocking game actions from inside this callback.

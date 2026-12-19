@@ -1,4 +1,4 @@
-# MQ2Bot 2.4.2
+# MQ2Bot 2.4.3
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -458,7 +458,7 @@ With **Ignore combat** on, the alt keeps checking for new NPC corpses and lootin
 
 - The bot checks for NPC corpses and holds new pulls and assists until the sweep finishes. By default a live NPC target, auto-attack, combat state or a hostile extended target interrupts looting. When combat ends, the bot waits briefly for the area to settle.
 - The search uses a three-dimensional radius around the character at the start of the sweep. The center stays fixed as the bot visits the corpses. Independent movement or another fight can reset the center. Player corpses are excluded.
-- The selected movement mode takes the character to distant corpses. MQ2Nav uses the stuck timeout on the Navigation tab. MQ2RWarp allows three seconds for arrival. A failed approach or locked corpse is skipped for 60 seconds. Completed corpses stay excluded until they disappear, a rescan, or a module restart.
+- The selected movement mode takes the character to distant corpses. MQ2Nav uses the stuck timeout on the Navigation tab. MQ2RWarp allows three seconds for arrival. If a corpse rejects the first post-warp loot request as too far away, MQ2Bot runs `#corpsefix` and retries that corpse once before moving on. A failed approach or locked corpse is skipped for 60 seconds. Completed corpses stay excluded until they disappear, a rescan, or a module restart.
 - The bot waits for a free cursor and closed loot window before starting. It checks the corpse ID, works through the slots in reverse order and verifies inventory changes. On interruption it stops its own movement and closes its own loot window. If a transfer was already in flight, check the cursor or any open confirmation before resuming.
 - Pausing stops bot-controlled movement and attacks. Resuming restarts enabled modules. Closing the GUI leaves the script running.
 

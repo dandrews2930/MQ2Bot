@@ -123,6 +123,11 @@ end
 
 local function step(state, cfg, now)
     local job = run.job
+    if job.retryAfter and now < job.retryAfter then
+        state.modules.loot.status = 'Waiting to retry corpse after position fix'
+        return
+    end
+    job.retryAfter = nil
     local window = ownWindow(job)
     if T.Window('LootWnd').Open() and not window then
         if not job.requested or (tonumber(T.Corpse.ID()) or 0) > 0 or now >= job.deadline then
@@ -229,6 +234,25 @@ local function step(state, cfg, now)
         state.modules.loot.status = 'Opening corpse ' .. job.id ..
             (job.boss and (' (%d/%d)'):format(job.attempts,BOSS_OPEN_ATTEMPTS) or '')
     end
+end
+
+-- A warp can leave the server's corpse position stale for the first loot
+-- request. Fix only the corpse owned by this active, warped loot job, then
+-- let the normal targeting and range checks issue one fresh request.
+function M.corpseTooFar(state)
+    local job = run and run.job
+    if not job or not job.warpAt or not job.requested or job.corpseFixUsed
+            or job.items or targetId() ~= job.id then
+        return false
+    end
+    job.corpseFixUsed = true
+    job.requested, job.targeted, job.warpAt, job.landedAt = nil, nil, nil, nil
+    job.retryAfter = mq.gettime() + 500
+    job.deadline = job.retryAfter + 5000
+    mq.cmd('#corpsefix')
+    state.modules.loot.status = 'Fixing corpse position before retry'
+    state.addLog('warn', 'Corpse ' .. job.id .. ' was out of loot range after warp; trying #corpsefix')
+    return true
 end
 
 function M.start(state)
