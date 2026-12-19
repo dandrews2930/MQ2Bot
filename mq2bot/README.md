@@ -1,4 +1,4 @@
-# MQ2Bot 2.4.5
+# MQ2Bot 2.4.6
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 

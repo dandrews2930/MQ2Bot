@@ -1,8 +1,8 @@
-# MQ2Bot 2.4.5
+# MQ2Bot 2.4.6
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
 
-**New in 2.4.5** · Configure bot spells, disciplines and AAs to trigger during your combat even when the main controller is stopped.
+**New in 2.4.6** · Configure bot spells, disciplines and AAs to trigger during your combat even when the main controller is stopped.
 
 **New in 2.4.3** · After a warped corpse rejects the first loot request as too far away, MQ2Bot runs `#corpsefix` and retries that same corpse before moving on.
 
