@@ -403,10 +403,10 @@ local function search(s)
     Keys.search(s,ui.query,ui.filterClass,ui.cap,ui.kind)
 end
 local function spellPage(s,cfg)
-    I.TextWrapped('Search your client spells by name, including disciplines for other classes. Leave the name empty to browse one class.')
+    I.TextWrapped('Search spells and disciplines from your client file. Choose AA to check an activated AA by name against this character.')
     I.SetNextItemWidth(209)
     local changed
-    ui.query,changed=I.InputTextWithHint('##spell_search','Spell or discipline name',ui.query)
+    ui.query,changed=I.InputTextWithHint('##spell_search',ui.kind=='AA' and 'Activated AA name' or 'Spell or discipline name',ui.query)
     if changed then ui.due=mq.gettime()+350 end
     I.SameLine()
     I.SetNextItemWidth(137)
@@ -426,12 +426,12 @@ local function spellPage(s,cfg)
     I.SameLine()
     I.SetNextItemWidth(83)
     if I.BeginCombo('##ability_kind',ui.kind) then
-        for _,v in ipairs({'Both','Spell','Disc'}) do if I.Selectable(v,ui.kind==v) then ui.kind,ui.due=v,0 end end
+        for _,v in ipairs({'Both','Spell','Disc','AA'}) do if I.Selectable(v,ui.kind==v) then ui.kind,ui.due=v,0 end end
         I.EndCombo()
     end
     I.SameLine()
     if I.Button('Search') then ui.due=0 end
-    if ui.filterClass then
+    if ui.filterClass and ui.kind~='AA' then
         I.SetNextItemWidth(116)
         ui.cap,changed=I.InputInt('Max level (0 for all)',ui.cap)
         ui.cap=math.max(0,math.min(254,ui.cap))
@@ -454,7 +454,7 @@ local function spellPage(s,cfg)
     I.TextDisabled('%d / %d   %s',ui.searchPage,count,q.done or 'Scanning...')
     for i=(ui.searchPage-1)*5+1,math.min(ui.searchPage*5,#q.rows) do
         local e=q.rows[i]
-        local row=('%s   %s   %s    /    ID %d'):format(e.disc and 'Disc' or 'Spell',e.level and 'Lv '..e.level or '',e.name,e.id)
+        local row=('%s   %s   %s    /    ID %d'):format(e.aa and 'AA' or e.disc and 'Disc' or 'Spell',e.level and 'Lv '..e.level or '',e.name,e.id)
         if I.Selectable(row..'##ability'..e.id,ui.picked==e) then ui.picked,ui.note,ui.label=e,nil,'' end
     end
     local e=ui.picked
@@ -478,13 +478,15 @@ local function spellPage(s,cfg)
         ui.note=ok and (msg..' Open Hotkeys to name and save the sequence.') or msg
     end
     I.SameLine()
-    if I.SmallButton('Set aura 1') then cfg.botKeys.auras[1]={name=e.name,id=e.id} save(s) ui.note='First aura updated.' end
-    I.SameLine()
-    if I.SmallButton('Set aura 2') then cfg.botKeys.auras[2]={name=e.name,id=e.id} save(s) ui.note='Second aura updated.' end
+    if not e.aa then
+        if I.SmallButton('Set aura 1') then cfg.botKeys.auras[1]={name=e.name,id=e.id} save(s) ui.note='First aura updated.' end
+        I.SameLine()
+        if I.SmallButton('Set aura 2') then cfg.botKeys.auras[2]={name=e.name,id=e.id} save(s) ui.note='Second aura updated.' end
+    end
     local suffix=Keys.recipient(ui.cast)
-    I.TextDisabled('%s',suffix and ('^cast spellid '..e.id..' '..suffix) or 'Enter one bot name.')
+    I.TextDisabled('%s',suffix and (e.aa and ('^cast aa '..e.id..' '..suffix) or ('^cast spellid '..e.id..' '..suffix)) or 'Enter one bot name.')
     if ui.note then I.TextWrapped('%s',ui.note) end
-    I.TextWrapped('Adding a button does not cast. The server checks spell lists, level, targets and cooldowns.')
+    I.TextWrapped('Adding a button does not cast. The bot checks its own ability, level and cooldown when it receives the order.')
 end
 
 local function names(tbl)

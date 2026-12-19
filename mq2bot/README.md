@@ -1,4 +1,4 @@
-# MQ2Bot 2.4.1
+# MQ2Bot 2.4.2
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -288,15 +288,15 @@ Open **Bots → Orders** or run `/mq2bot bots`. Enable **Compact bar** or use `/
 
 Manual buttons send a command when clicked, even if the controller is idle or automatic combat orders are disabled. They never switch your game target. Auras requests Champion's Aura followed by Bloodlust Aura with a 100 ms gap. Change either one with **Set aura 1** or **Set aura 2** in Spells.
 
-### Make a spell or discipline button
+### Make a spell, discipline or AA button
 
-1. Open **Bots → Spells** or click **+ Key** on the bar. Click **Find Cleaving Rage** for the Berserker example. Otherwise select a class, enter part of a spell name, and choose the desired rank. Leave the name blank to browse a class. Zero removes the level ceiling.
+1. Open **Bots → Spells** or click **+ Key** on the bar. Choose **Both**, **Spell**, **Disc** or **AA**. Click **Find Cleaving Rage** for the Berserker example. For spells and disciplines, select a class, enter part of a name, and choose the desired rank. For an AA, enter its full name (for example, **Auspice of the Hunter**) and click **Search**; MQ2Bot checks the AA ID from MacroQuest.
 2. Select the result, then check **Send to**. Choose **Berserker**, **All spawned bots** or a single bot by name. Review the generated command underneath. You can enter a shorter button label.
 3. Click **Add to bar** to save the button for the active profile. This does not cast. Click the new button to send the request. Its recipient stays fixed when the top selector changes.
 
 You can store 18 buttons. The compact bar shows six per page. **Orders** lets you reorder or remove buttons. An EQ social can run `/mq2bot key 1` to activate the first saved button. Changing the order also changes button numbers.
 
-The picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. If the file is unavailable, try the complete name. The picker can show spells the bot has not learned. Your server decides which [forced casts](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_cast.cpp) are available. The command status reports a request, not a successful cast.
+The spell picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. AA searches use MacroQuest's AltAbility data. AA buttons and sequence steps send `^cast aa <ID> <recipient>`; spells and disciplines use `^cast spellid <ID> <recipient>`. EQEmu can disable commanded AA casts with its `AllowCastAAs` rule. When enabled, the server checks each bot's AA rank, cooldown and ability to cast. The command status reports a request, not a successful cast.
 
 ### Hotkey cooldowns
 
@@ -321,14 +321,14 @@ The presets send `^spellmaxthresholds` for `hotheals`, `fastheals` and `veryfast
 
 A **Sequence** button sends several bot orders in the order you choose, such as a burn made of three disciplines and a group buff. Build one in either place:
 
-- **From Spells.** Search for a spell or discipline, select it, choose **Send to**, and click **Add to sequence**. Repeat for each step. Every step keeps its own recipient, so a Berserker discipline can go to **Berserker** while a group buff goes to **All spawned bots**. The Hotkeys page opens the same list.
-- **From Hotkeys.** Open **Bots → Hotkeys**, choose **Sequence**, and add steps by typing one `^command` (the same rules as **Custom command**) or by copying an existing saved spell, discipline or custom button from the dropdown.
+- **From Spells.** Search for a spell, discipline or AA, select it, choose **Send to**, and click **Add to sequence**. Repeat for each step. Every step keeps its own recipient, so a Berserker AA can go to **Berserker** while a group buff goes to **All spawned bots**. The Hotkeys page opens the same list.
+- **From Hotkeys.** Open **Bots → Hotkeys**, choose **Sequence**, and add steps by typing one `^command` (the same rules as **Custom command**) or by copying an existing saved spell, discipline, AA or custom button from the dropdown.
 
 Use **Up**, **Down** and **Remove** to set the order. **Wait between steps** sets the gap from 100 ms to 10 seconds. Review the order list, give the button a label and click **Add to bar**. A sequence can have up to 12 steps and uses one of your 18 buttons. Create separate sequences for categories such as Quick Burn and Full Burn, then assign each to its own button or `/mq2bot key N`.
 
-Click the button once and MQ2Bot sends each step in turn. Spell and discipline steps are checked again when you click, and a sequence that contains a changed or missing spell sends nothing. The command status shows `Sent step 2 of 4`. **Bots → Orders** shows **Stop running sequence** while one is active. Only one button runs at a time. Changing your target during a sequence does not stop it, so steps that act on your target use whatever you have targeted when they are sent. Sequences have no automatic cooldown. Click **Timer** next to the button in **Orders** to add one. Bot orders report a request, not a completed cast.
+Click the button once and MQ2Bot sends each step in turn. Spell, discipline and AA steps are checked again when you click, and a sequence that contains a changed or missing ability sends nothing. The command status shows `Sent step 2 of 4`. **Bots → Orders** shows **Stop running sequence** while one is active. Only one button runs at a time. Changing your target during a sequence does not stop it, so steps that act on your target use whatever you have targeted when they are sent. Sequences have no automatic cooldown. Click **Timer** next to the button in **Orders** to add one. Bot orders report a request, not a completed cast.
 
-Steps are bot orders. Your own character's clickies and AAs belong in the rotation editor as **Burn** rows, not in a bot sequence.
+AA steps use EQEmu's `^cast aa <ID>` bot order. Your own character's clickies and AAs belong in the rotation editor as **Burn** rows, not in a bot sequence.
 
 ## Raid and gear
 

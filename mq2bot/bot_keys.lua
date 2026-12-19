@@ -43,6 +43,7 @@ end
 -- MQ returns the client's base RecastTime in milliseconds, including
 -- fractional seconds. Missing data must never prevent sending an order.
 function M.recast(pin,id)
+    if pin.aa then return end
     if pin.kind=='custom' and type(pin.command)=='string' then
         id=tonumber((pin.command:lower()..' '):match('^%^cast%s+spellid%s+(%d+)%s'))
     elseif not pin.kind then id=id or verify(pin) end
@@ -84,13 +85,13 @@ function M.pin(keys,entry,who,label)
     local arg=M.recipient(who)
     if not arg or not entry or not entry.name or not entry.id then return nil,'Choose a spell and a valid recipient.' end
     for i,p in ipairs(keys.pins) do
-        if p.id==entry.id and M.recipient(p.who)==arg then return nil,'Already on button '..i..'.' end
+        if p.id==entry.id and p.aa==(entry.aa==true) and M.recipient(p.who)==arg then return nil,'Already on button '..i..'.' end
     end
     if #keys.pins>=18 then return nil,'Remove a button before adding more.' end
     label=tidy(label)
     if #label>32 or label:find('[%c#]') then return nil,'Use a label of up to 32 characters without #.' end
     local p={id=entry.id,name=entry.name,label=label~='' and label or entry.name:gsub(' Discipline$',''),
-        who={mode=who.mode,class=who.class,name=who.name},disc=entry.disc}
+        who={mode=who.mode,class=who.class,name=who.name},disc=entry.disc,aa=entry.aa==true}
     keys.pins[#keys.pins+1]=p
     keys.open=true
     return true,'Added '..p.label..' to button '..#keys.pins..'.'
@@ -115,17 +116,24 @@ local function stepLine(step,check)
     if not selector or type(step.id)~='number' or step.id%1~=0 then return end
     local id=step.id
     if check then
-        id=verify(step)
+        if step.aa then
+            local ok,ability=pcall(function() return T.Me.AltAbility(step.name) end)
+            local actual=ok and ability and tonumber(ability.ID()) or nil
+            if actual==id then id=actual else id=nil end
+        else id=verify(step) end
         if not id then return end
+    end
+    if step.aa then
+        return 'cast aa '..id..' '..selector
     end
     return 'cast spellid '..id..' '..selector
 end
 function M.addStep(draft,entry,who)
     draft.steps=draft.steps or {}
     if #draft.steps>=M.MAX_STEPS then return nil,'A sequence can have '..M.MAX_STEPS..' steps.' end
-    if type(entry)~='table' or not entry.id or not entry.name then return nil,'Choose a spell or discipline first.' end
+    if type(entry)~='table' or not entry.id or not entry.name then return nil,'Choose a spell, discipline or AA first.' end
     if not M.recipient(who) then return nil,'Choose a class or enter a bot name.' end
-    draft.steps[#draft.steps+1]={id=entry.id,name=entry.name,disc=entry.disc,
+    draft.steps[#draft.steps+1]={id=entry.id,name=entry.name,disc=entry.disc,aa=entry.aa==true,
         who={mode=who.mode,class=who.class,name=who.name}}
     return true,'Step '..#draft.steps..' added: '..entry.name..'.'
 end
@@ -289,11 +297,16 @@ local function send(state,cfg,now)
         job.lines={}
         if job.entries then
             for i,e in ipairs(job.entries) do
-                local id=verify(e)
+                local id
+                if e.aa then
+                    local ok,ability=pcall(function() return T.Me.AltAbility(e.name) end)
+                    local actual=ok and ability and tonumber(ability.ID()) or nil
+                    if actual and actual==e.id then id=actual end
+                else id=verify(e) end
                 if not id then
-                    state.keyJob=nil notice(state,'Spell changed or missing. Check the button in Spells.') return
+                    state.keyJob=nil notice(state,e.aa and 'AA changed or unavailable. Check the button in Spells.' or 'Spell changed or missing. Check the button in Spells.') return
                 end
-                job.lines[i]='cast spellid '..id..' '..job.selector
+                job.lines[i]=e.aa and ('cast aa '..id..' '..job.selector) or ('cast spellid '..id..' '..job.selector)
                 if job.pin then job.spellID=id end
             end
         else
@@ -330,6 +343,16 @@ function M.reset(state)
     state.keyTimers=setmetatable({},{__mode='k'})
 end
 local function addResult(q,key)
+    if q.kind=='AA' then
+        local name=tidy(q.text)
+        if name=='' then return end
+        local ok,ability=pcall(function() return T.Me.AltAbility(name) end)
+        local id=ok and ability and tonumber(ability.ID()) or nil
+        if not id or id<1 then return end
+        q.rows[1]={name=name,id=id,aa=true}
+        q.seen[id]=true
+        return
+    end
     local s,name,id=spell(key)
     if not s or q.seen[id] or (type(key)=='number' and key~=id) then return end
     if q.query~='' and not name:lower():find(q.query,1,true) and id~=tonumber(q.query) then return end
@@ -343,6 +366,11 @@ end
 function M.search(state,query,class,cap,kind)
     query=tidy(query)
     state.botSearch={query=query:lower(),text=query,class=class,cap=cap or 0,kind=kind,rows={},seen={},i=1}
+    if kind=='AA' then
+        local q=state.botSearch
+        if query=='' then q.done='Enter an AA name to check this character.'
+        else addResult(q,query); q.done=#q.rows..' available AAs' end
+    end
 end
 local function scan(state)
     local q=state.botSearch

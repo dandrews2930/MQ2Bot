@@ -1,6 +1,8 @@
-# MQ2Bot 2.4.1
+# MQ2Bot 2.4.2
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.4.2** · Build spell, discipline and activated AA buttons or mix them into multi-step bot hotkeys. AA orders use the server's `^cast aa` command and can target all spawned bots, one class or one named bot.
 
 **New in 2.4.1** · [Hotkey cooldowns](mq2bot/README.md#hotkey-cooldowns) show a countdown, progress bar and green **Ready** on saved spell and discipline buttons. Adjust a timer in **Bots → Orders** or right-click a button to clear its estimate.
 
