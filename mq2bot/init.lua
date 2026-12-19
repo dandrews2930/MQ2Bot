@@ -76,6 +76,7 @@ local function handleCommand(...)
         return
     end
     if sub=='start' or sub=='pause' or sub=='stop' or sub=='reload' or sub=='update' then
+        Keys.cancelAuto(State)
         Gear.cancel(State)
     end
     if sub=='timers' then
@@ -164,6 +165,10 @@ local function handleCommand(...)
     elseif sub == 'savedcamp' then
         campRequest()
     elseif sub == 'reload' then
+        if State.botAutoJob or State.botBurn then
+            State.reloadAfterOrders=true
+            return
+        end
         if not cfg.profile or cfg.profile~=Config.identity() then return end
         Config.reload(cfg)
         State.zoneProfileKey=nil
@@ -271,6 +276,10 @@ while not State.terminate do
         break
     end
     Keys.tick(State,cfg)
+    if State.reloadAfterOrders and not State.botAutoJob and not State.botBurn then
+        State.reloadAfterOrders=nil
+        handleCommand('reload')
+    end
     Bot.tick(State, cfg)
     Raid.tick(State,cfg)
     Radar.tick(State,cfg)

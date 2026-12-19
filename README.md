@@ -1,8 +1,10 @@
-# MQ2Bot 2.4.11
+# MQ2Bot 2.5.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
 
-**New in 2.4.11** · Bot Auto targets you while sending its actions, then restores the NPC target. Quick Burn manually repeats the list.
+**New in 2.5.0** · [Bot Auto](mq2bot/README.md#bot-auto) shows one action per row with a Self or NPC target. Automatic runs once per NPC and skips cooldowns. Burn waits for timed disciplines to finish while other classes continue. [Browse activated AAs](mq2bot/README.md#make-a-spell-discipline-or-aa-button) for another class without typing IDs. Spell, discipline and AA searches default to level 70.
+
+**Added in 2.4.11** · Quick Burn runs the Automatic list on demand.
 
 **New in 2.4.6** · Configure bot spells, disciplines and AAs to trigger during your combat even when the main controller is stopped.
 

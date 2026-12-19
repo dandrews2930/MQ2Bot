@@ -11,7 +11,7 @@ local GearView=require('gear_view')
 local M={}
 local ui
 function M.reset()
-    ui={gear={find='',page=1,raid=true,details=true,gains=false},page='Orders',who={mode='all'},cast={mode='class',class=16},query='',kind='Both',cap=0,label='',
+    ui={gear={find='',page=1,raid=true,details=true,gains=false},page='Orders',who={mode='all'},cast={mode='class',class=16},query='',kind='Both',cap=Keys.defaultLevel,label='',
         filterClass=16,pageKeys=1,title='',section=1,plan=false,add='',botFilter='',searchPage=1,autoAAName='',autoAAId=0}
 end
 M.reset()
@@ -28,19 +28,24 @@ local function label(who)
     if who.mode=='class' then return Keys.classes[who.class] or 'Choose class' end
     return 'All spawned bots'
 end
+-- MQ returns the selection state first and the click second.
+local function chosen(text,selected)
+    local value,pressed=I.Selectable(text,selected)
+    return pressed==true or (pressed==nil and value)
+end
 local function recipients(s,who,id,w)
     I.SetNextItemWidth(w)
     if I.BeginCombo('##recipient_'..id,label(who)) then
-        if I.Selectable('All spawned bots',who.mode=='all') then who.mode='all' end
+        if chosen('All spawned bots',who.mode=='all') then who.mode='all' end
         I.SeparatorText('Class')
         for i,name in ipairs(Keys.classes) do
-            if I.Selectable(name,who.mode=='class' and who.class==i) then who.mode,who.class='class',i end
+            if chosen(name,who.mode=='class' and who.class==i) then who.mode,who.class='class',i end
         end
         I.SeparatorText('One bot')
         if id~='bar' and I.Selectable('Enter a name...',false) then who.mode,who.name='one','' end
         for _,b in ipairs(s.botNames) do
             local text=b.name..'  /  '..(Keys.short[b.class] or '?')
-            if I.Selectable(text,who.mode=='one' and who.name==b.name) then who.mode,who.name='one',b.name end
+            if chosen(text,who.mode=='one' and who.name==b.name) then who.mode,who.name='one',b.name end
         end
         I.EndCombo()
     end
@@ -71,12 +76,12 @@ local function orders(s,cfg,width,compact)
         local bx=x+(i-1)*step
         local id=v[2]
         local tip=v[1]..'  /  '..(id=='burn' and (s.botBurnStatus or 'Run the saved Burn sequence on the current named target')
-            or id=='quickburn' and (s.botAutoStatus or 'Target yourself, send Bot Auto actions, then restore the NPC target')
+            or id=='quickburn' and (s.botAutoStatus or 'Run ready Bot Auto actions on their saved targets')
             or (target or 'Select a recipient'))
         if v[5] then tip=tip..'  /  Right-click to clear '..id end
         if id=='auras' then tip=tip..'  /  '..keys.auras[1].name..' + '..keys.auras[2].name end
         if id=='burn' then tip=tip..'  /  Click to start; click again to cancel. Hotkey: /mq2bot burn' end
-        if id=='quickburn' then tip=tip..'  /  Reissue all Bot Auto actions now. Hotkey: /mq2bot quickburn' end
+        if id=='quickburn' then tip=tip..'  /  Run ready actions now with /mq2bot quickburn' end
         local click,hot=D.hit('order_'..id,bx,y,step-gap,47,tip)
         if click and id=='burn' then
             if s.botBurn then Keys.cancelBurn(s,'Burn cancelled by user.')
@@ -118,13 +123,13 @@ local function orders(s,cfg,width,compact)
         tip=tip..'\n/mq2bot key '..i
         local click,hot=D.hit('fire_'..i,bx,by,cell-gap,40,tip)
         if click then Keys.request(s,cfg,i)
-        elseif hot and left and I.IsItemClicked(1) then s.keyTimers[pin],left=nil,nil end
+        elseif hot and left and I.IsItemClicked(1) then Keys.clearTimer(s,pin) left=nil end
         D.box(bx,by,cell-gap,40,hot and D.sel or D.panel,5)
         D.border(bx,by,cell-gap,40,hot and D.gold or D.line,5)
         if pin.kind=='heals' then D.jewel('shield',bx+6,by+7,26,D.green)
         elseif pin.kind=='custom' then D.jewel('Bots',bx+6,by+7,26,D.blue)
         elseif pin.kind=='sequence' then D.jewel('Rotation',bx+6,by+7,26,D.amber)
-        else D.jewel(pin.disc and 'Disc' or 'Spell',bx+6,by+7,26,pin.disc and D.amber or 0xc8aaff) end
+        else D.jewel(pin.aa and 'AA' or pin.disc and 'Disc' or 'Spell',bx+6,by+7,26,pin.disc and D.amber or 0xc8aaff) end
         D.text(bx+38,by+12,pin.label,D.ink,13,cell-48)
         local room=cell-48
         if left then
@@ -368,7 +373,7 @@ local function commandPage(s,cfg)
     recipients(s,ui.who,'orders',186)
     one(ui.who,'orders')
     I.SameLine()
-    if I.Button('+ Spell or disc') then ui.page='Spells' end
+    if I.Button('+ Spell, disc or AA') then ui.page='Spells' end
     I.SameLine()
     if I.Button('+ Hotkey') then editKey() end
     orders(s,cfg,nil,false)
@@ -417,84 +422,107 @@ local function search(s)
     ui.picked,ui.searchPage,ui.note=nil,1,nil
     Keys.search(s,ui.query,ui.filterClass,ui.cap,ui.kind)
 end
-local function spellPage(s,cfg,autoMode)
-    if autoMode then
-        local auto=cfg.botKeys.auto
-        auto.enabled=I.Checkbox('Enable Bot Auto',auto.enabled)
+local function timing(s,p)
+    if not ui.timing or ui.timing.pin~=p then return end
+    local t=ui.timing
+    I.TextWrapped('Automatic cooldown %s. Extra waits apply to the same recipients. Set zero for no extra wait.',
+        t.recast and timerText(t.recast) or 'unavailable')
+    if t.disc>0 then I.TextDisabled('Discipline spacing %ds including a 1s buffer',t.disc/1000) end
+    I.SetNextItemWidth(116)
+    local delay,changed=I.InputInt('Wait after (s)',p.waitAfter or 0)
+    if changed then p.waitAfter=math.max(0,math.min(3600,delay)) save(s) end
+    I.SetNextItemWidth(116)
+    local cd,edited=I.InputInt('Cooldown (s)',p.cooldown or math.ceil((t.recast or 0)/1000))
+    I.SameLine()
+    if I.SmallButton('Use automatic') then Keys.setCooldown(s,p,nil) save(s)
+    elseif edited then Keys.setCooldown(s,p,math.max(0,math.min(86400,cd))) save(s) end
+    if s.keyTimers[p] then
         I.SameLine()
-        I.TextDisabled('%s',s.botAutoStatus or 'Waiting for combat')
-        I.SameLine()
-        if I.SmallButton('Save Bot Auto') then save(s) end
-        I.TextWrapped('Once per NPC target in combat, MQ2Bot targets you, sends the full action list to the selected bots, then retargets the NPC. This also works while the main controller is stopped. Use Quick Burn on the Orders HUD or /mq2bot quickburn to repeat the list on demand.')
-        I.SeparatorText('Automatic actions')
-        auto.pins=auto.pins or {}
-        for i,p in ipairs(auto.pins) do
-            I.PushID('auto'..i)
-            if I.SmallButton('Up') and i>1 then auto.pins[i],auto.pins[i-1]=auto.pins[i-1],p save(s) end
-            I.SameLine()
-            if I.SmallButton('Down') and i<#auto.pins then auto.pins[i],auto.pins[i+1]=auto.pins[i+1],p save(s) end
-            I.SameLine()
-            if I.SmallButton('Remove') then table.remove(auto.pins,i) s.keyTimers[p]=nil save(s) I.PopID() break end
-            I.SameLine()
-            local _,who=Keys.recipient(p.who)
-            I.Text('%s  /  %s  /  %s',p.name,who or 'Choose recipient',p.aa and 'AA' or p.disc and 'Disc' or 'Spell')
-            I.SameLine()
-            I.PopID()
-        end
-        I.SeparatorText('Burn sequence')
-        local burn=cfg.botKeys.burn
-        burn.pins=burn.pins or {}
-        burn.requireNamed=I.Checkbox('Require named target',burn.requireNamed~=false)
-        I.SameLine()
-        if I.Button('Trigger Burn') then
-            local ok,msg=Keys.triggerBurn(s,cfg)
-            ui.note=msg
-            if not ok then s.addLog('warn',msg) end
-        end
-        if s.botBurn then
-            I.SameLine()
-            if I.SmallButton('Cancel Burn') then Keys.cancelBurn(s,'Burn cancelled by user.') end
-        end
-        I.TextWrapped('%s',s.botBurnStatus or 'Burn starts only when you click Trigger Burn or use /mq2bot burn.')
-        for i,p in ipairs(burn.pins) do
-            I.PushID('burn'..i)
-            if I.SmallButton('Up') and i>1 then burn.pins[i],burn.pins[i-1]=burn.pins[i-1],p save(s) end
-            I.SameLine()
-            if I.SmallButton('Down') and i<#burn.pins then burn.pins[i],burn.pins[i+1]=burn.pins[i+1],p save(s) end
-            I.SameLine()
-            if I.SmallButton('Remove') then table.remove(burn.pins,i) save(s) I.PopID() break end
-            I.SameLine()
-            local _,who=Keys.recipient(p.who)
-            I.Text('%s  /  %s',p.name,who or 'Choose recipient')
-            I.SameLine()
-            local waitAfter,waitChanged=I.InputInt('Wait after (s)##burn',tonumber(p.waitAfter) or 0)
-            if waitChanged then p.waitAfter=math.max(0,math.min(3600,waitAfter)) save(s) end
-            I.PopID()
-        end
-        I.SeparatorText('Add an AA by ID')
-        I.TextWrapped('Use this for an AA that is not available in the client character list. Enter the AA ID and choose the bot class above.')
-        I.SetNextItemWidth(190)
-        ui.autoAAName=I.InputTextWithHint('##auto_aa_name','AA name',ui.autoAAName)
-        I.SameLine()
-        I.SetNextItemWidth(100)
-        local aaId=I.InputInt('AA ID##auto',ui.autoAAId)
-        ui.autoAAId=math.max(0,aaId)
-        I.SameLine()
-        if I.Button('Add AA##auto') then
-            local ok,msg=Keys.autoPin(auto,{id=ui.autoAAId,name=ui.autoAAName,aa=true},ui.cast,'')
-            ui.note=msg
-            if ok then ui.autoAAName,ui.autoAAId='',0 save(s) end
-        end
-        I.SameLine()
-        if I.Button('Add AA to Burn##auto') then
-            local ok,msg=Keys.burnPin(burn,{id=ui.autoAAId,name=ui.autoAAName,aa=true},ui.cast,'')
-            ui.note=msg
-            if ok then ui.autoAAName,ui.autoAAId='',0 save(s) end
-        end
-        if ui.note then I.TextWrapped('%s',ui.note) end
-    else
-        I.TextWrapped('Search spells and disciplines from your client file. AA search uses the current character data; use Add an AA by ID under Bot Auto for another class.')
+        if I.SmallButton('Reset timer') then Keys.clearTimer(s,p) end
     end
+end
+
+local function actionList(s,list,burn)
+    if #list==0 then I.TextWrapped('Use Add actions to pick a spell, discipline or AA.') return end
+    local move,to,remove
+    local now=mq.gettime()
+    for i,p in ipairs(list) do
+        I.PushID((burn and 'burn' or 'auto')..i)
+        local enabled,changed=I.Checkbox('##active',p.enabled~=false)
+        if changed then p.enabled=enabled save(s) end
+        I.SameLine()
+        if I.SmallButton('Up') then move,to=i,i-1 end
+        I.SameLine()
+        if I.SmallButton('Down') then move,to=i,i+1 end
+        I.SameLine()
+        if I.SmallButton('Remove') then remove=i end
+        I.SameLine()
+        local dest=p.target or (burn and 'npc' or 'self')
+        I.SetNextItemWidth(76)
+        if I.BeginCombo('##target',dest=='self' and 'Self' or 'NPC') then
+            if chosen('Self',dest=='self') then p.target='self' save(s) end
+            if chosen('NPC',dest=='npc') then p.target='npc' save(s) end
+            I.EndCombo()
+        end
+        I.SameLine()
+        local left=Keys.cooldown(s,p,now)
+        if I.SmallButton((left and timerText(left) or 'Timing')..'###timing') then
+            if ui.timing and ui.timing.pin==p then ui.timing=nil
+            else ui.timing={pin=p,recast=Keys.recast(p),disc=Keys.discDuration(p)} end
+        end
+        I.SameLine()
+        local _,scope=Keys.recipient(p.who)
+        local delay=(p.waitAfter or 0)>0 and ('   /   Wait %ds'):format(p.waitAfter) or ''
+        I.TextWrapped('%s   /   %s   /   %s%s',scope or '?',p.aa and 'AA' or p.disc and 'Disc' or 'Spell',p.label or p.name,delay)
+        timing(s,p)
+        I.PopID()
+    end
+    if remove then
+        ui.timing=nil
+        table.remove(list,remove)
+        save(s)
+    elseif move and list[to] then list[move],list[to]=list[to],list[move] save(s) end
+end
+
+local function autoPage(s,cfg)
+    local auto,burn=cfg.botKeys.auto,cfg.botKeys.burn
+    local on,changed=I.Checkbox('Enable Bot Auto',auto.enabled)
+    if changed then auto.enabled=on save(s) end
+    I.SameLine()
+    if I.SmallButton('Save Bot Auto') then save(s) end
+    I.SameLine()
+    if s.botAutoJob then
+        if I.SmallButton('Cancel actions') then Keys.cancelAuto(s) end
+    elseif I.SmallButton('Quick Burn') then Keys.triggerQuickBurn(s,cfg) end
+    I.TextWrapped('%s',s.botAutoStatus or 'Off')
+    local page=ui.autoPage or 'Auto'
+    if I.RadioButton(('Automatic (%d)###autoList'):format(#auto.pins),page=='Auto') then page='Auto' end
+    I.SameLine()
+    if I.RadioButton(('Burn (%d)###burnList'):format(#burn.pins),page=='Burn') then page='Burn' end
+    I.SameLine()
+    if I.RadioButton('Add actions',page=='Add') then page='Add' end
+    ui.autoPage=page
+    if page=='Add' then return true end
+    if page=='Auto' then
+        I.TextWrapped('Once per NPC in combat, even when hunting is stopped. Quick Burn checks the list again. Both skip actions on cooldown.')
+    else
+        local named,edited=I.Checkbox('Require named target',burn.requireNamed~=false)
+        if edited then burn.requireNamed=named save(s) end
+        I.SameLine()
+        if s.botBurn then
+            if I.Button('Cancel Burn') then Keys.cancelBurn(s) end
+        elseif I.Button('Trigger Burn') then Keys.triggerBurn(s,cfg) end
+        I.TextWrapped('%s',s.botBurnStatus or 'Off')
+        I.TextWrapped('Trigger manually with Burn or /mq2bot burn. Other classes can act while one finishes a discipline.')
+    end
+    I.TextWrapped('Self targets your character. NPC uses the original enemy. Click Timing or the countdown to change cooldowns and waits.')
+    I.Separator()
+    actionList(s,page=='Auto' and auto.pins or burn.pins,page=='Burn')
+end
+
+local function spellPage(s,cfg,autoMode)
+    if autoMode and not autoPage(s,cfg) then return end
+    if not autoMode then I.TextWrapped('Choose a class and ability type. Leave the name blank to browse.') end
     I.SetNextItemWidth(209)
     local changed
     ui.query,changed=I.InputTextWithHint('##spell_search',ui.kind=='AA' and 'Filter activated AAs (optional)' or 'Spell or discipline name',ui.query)
@@ -502,12 +530,12 @@ local function spellPage(s,cfg,autoMode)
     I.SameLine()
     I.SetNextItemWidth(137)
     if I.BeginCombo('##ability_class',Keys.classes[ui.filterClass] or 'Any class') then
-        if I.Selectable('Any class',not ui.filterClass) then
+        if chosen('Any class',not ui.filterClass) then
             ui.filterClass=nil ui.due=0
             if ui.cast.mode~='one' then ui.cast={mode='all'} end
         end
         for i,name in ipairs(Keys.classes) do
-            if I.Selectable(name,ui.filterClass==i) then
+            if chosen(name,ui.filterClass==i) then
                 ui.filterClass,ui.due=i,0
                 if ui.cast.mode~='one' then ui.cast={mode='class',class=i} end
             end
@@ -517,36 +545,69 @@ local function spellPage(s,cfg,autoMode)
     I.SameLine()
     I.SetNextItemWidth(83)
     if I.BeginCombo('##ability_kind',ui.kind) then
-        for _,v in ipairs({'Both','Spell','Disc','AA'}) do if I.Selectable(v,ui.kind==v) then ui.kind,ui.due=v,0 end end
+        for _,v in ipairs({'Both','Spell','Disc','AA'}) do
+            if chosen(v,ui.kind==v) then
+                if v=='AA' or ui.kind=='AA' then ui.query='' end
+                ui.kind,ui.due=v,0
+            end
+        end
         I.EndCombo()
     end
     I.SameLine()
     if I.Button('Search') then ui.due=0 end
-    if ui.filterClass and ui.kind~='AA' then
-        I.SetNextItemWidth(116)
-        ui.cap,changed=I.InputInt('Max level (0 for all)',ui.cap)
-        ui.cap=math.max(0,math.min(254,ui.cap))
-        if changed then ui.due=0 end
-        I.SameLine()
-    end
+    I.SetNextItemWidth(112)
+    ui.cap,changed=I.InputInt('Max level (0 for all)',ui.cap)
+    ui.cap=math.max(0,math.min(254,ui.cap))
+    if changed then ui.due=0 end
+    I.SameLine()
+    if I.SmallButton('Browse AAs') then ui.kind,ui.query,ui.due='AA','',0 end
+    I.SameLine()
     if I.SmallButton('Find Cleaving Rage') then
-        ui.query,ui.filterClass,ui.kind,ui.cap,ui.due='Cleaving Rage',16,'Both',0,0
+        ui.query,ui.filterClass,ui.kind,ui.due='Cleaving Rage',16,'Both',0
         if ui.cast.mode~='one' then ui.cast={mode='class',class=16} end
     end
     if ui.due and mq.gettime()>=ui.due then search(s) ui.due=nil end
+    if ui.due then return end
     local q=s.botSearch
     if not q then return end
-    I.SeparatorText(q.kind=='AA' and 'Activated AA matches' or 'Client matches')
-    local count=math.max(1,math.ceil(#q.rows/5))
-    if I.SmallButton('<##results') then ui.searchPage=math.max(1,ui.searchPage-1) end
-    I.SameLine()
-    if I.SmallButton('>##results') then ui.searchPage=math.min(count,ui.searchPage+1) end
-    I.SameLine()
-    I.TextDisabled('%d / %d   %s',ui.searchPage,count,q.done or q.status or 'Scanning...')
-    for i=(ui.searchPage-1)*5+1,math.min(ui.searchPage*5,#q.rows) do
-        local e=q.rows[i]
-        local row=('%s   %s   %s    /    ID %d'):format(e.aa and 'AA' or e.disc and 'Disc' or 'Spell',e.level and 'Lv '..e.level or '',e.name,e.id)
-        if I.Selectable(row..'##ability'..e.id,ui.picked==e) then ui.picked,ui.note,ui.label=e,nil,'' end
+    if q.kind=='AA' then
+        I.SeparatorText('Activated AAs')
+        I.TextDisabled('%s',q.done or q.status or 'Reading client data...')
+        I.SetNextItemWidth(-1)
+        local current=ui.picked
+        if I.BeginCombo('##aa_picker',current and current.name or 'Choose an activated AA') then
+            for _,e in ipairs(q.rows) do
+                local text=('%s   /   Lv %s   /   ID %d##aa%d'):format(e.name,e.level or '?',e.id,e.id)
+                if chosen(text,ui.picked==e) then ui.picked,ui.note,ui.label=e,nil,'' end
+            end
+            if #q.rows==0 then I.TextDisabled('Try Any class, a different level cap or a shorter filter.') end
+            I.EndCombo()
+        end
+        I.TextWrapped('Uses EQEmu class and level data. Your server decides which abilities each bot has learned.')
+        if I.CollapsingHeader('Server-specific AA by ID') then
+            I.SetNextItemWidth(184)
+            ui.autoAAName=I.InputTextWithHint('##auto_aa_name','AA name',ui.autoAAName)
+            I.SameLine()
+            I.SetNextItemWidth(120)
+            ui.autoAAId=math.max(0,(I.InputInt('AA ID##auto',ui.autoAAId)))
+            I.SameLine()
+            if I.SmallButton('Select ID') and ui.autoAAId>0 and ui.autoAAName:find('%a') then
+                ui.picked,ui.note,ui.label={aa=true,id=ui.autoAAId,name=ui.autoAAName},nil,''
+            end
+        end
+    else
+        I.SeparatorText('Client matches')
+        local count=math.max(1,math.ceil(#q.rows/5))
+        if I.SmallButton('<##results') then ui.searchPage=math.max(1,ui.searchPage-1) end
+        I.SameLine()
+        if I.SmallButton('>##results') then ui.searchPage=math.min(count,ui.searchPage+1) end
+        I.SameLine()
+        I.TextDisabled('%d / %d   %s',ui.searchPage,count,q.done or 'Scanning...')
+        for i=(ui.searchPage-1)*5+1,math.min(ui.searchPage*5,#q.rows) do
+            local e=q.rows[i]
+            local row=('%s   %s   %s    /    ID %d'):format(e.disc and 'Disc' or 'Spell',e.level and 'Lv '..e.level or '',e.name,e.id)
+            if chosen(row..'##ability'..e.id,ui.picked==e) then ui.picked,ui.note,ui.label=e,nil,'' end
+        end
     end
     local e=ui.picked
     if not e then I.TextDisabled('Select a result to make a button.') return end
@@ -554,13 +615,29 @@ local function spellPage(s,cfg,autoMode)
     I.Text('Send to') I.SameLine()
     recipients(s,ui.cast,'cast',183)
     one(ui.cast,'cast')
+    if autoMode then
+        I.SameLine()
+        I.SetNextItemWidth(122)
+        local choice=ui.newTarget
+        if I.BeginCombo('Target',choice or 'List default') then
+            if chosen('List default',not choice) then ui.newTarget=nil end
+            if chosen('Self',choice=='Self') then ui.newTarget='Self' end
+            if chosen('NPC',choice=='NPC') then ui.newTarget='NPC' end
+            I.EndCombo()
+        end
+        I.TextDisabled('Defaults to Self for Automatic and NPC for Burn.')
+    end
     I.SetNextItemWidth(224)
     ui.label=I.InputTextWithHint('##button_label',e.name,ui.label)
     I.SameLine()
     if autoMode and I.Button('Add to Bot Auto') then
         local ok,msg=Keys.autoPin(cfg.botKeys.auto,e,ui.cast,ui.label)
         ui.note=msg
-        if ok then save(s) end
+        if ok then
+            local list=cfg.botKeys.auto.pins
+            list[#list].target=(ui.newTarget or 'Self'):lower()
+            save(s)
+        end
     elseif not autoMode and I.Button('Add to bar') then
         local ok,msg=Keys.pin(cfg.botKeys,e,ui.cast,ui.label)
         ui.note=msg
@@ -571,17 +648,20 @@ local function spellPage(s,cfg,autoMode)
         if I.Button('Add to Burn') then
             local ok,msg=Keys.burnPin(cfg.botKeys.burn,e,ui.cast,ui.label)
             ui.note=msg
-            if ok then save(s) end
+            if ok then
+                local list=cfg.botKeys.burn.pins
+                list[#list].target=(ui.newTarget or 'NPC'):lower()
+                save(s)
+            end
         end
     end
-    I.SameLine()
+    if not autoMode then I.SameLine() end
     if not autoMode and I.Button('Add to sequence') then
         local h=sequenceDraft()
         local ok,msg=Keys.addStep(h,e,ui.cast)
         ui.note=ok and (msg..' Open Hotkeys to name and save the sequence.') or msg
     end
-    I.SameLine()
-    if not e.aa then
+    if not e.aa and not autoMode then
         if I.SmallButton('Set aura 1') then cfg.botKeys.auras[1]={name=e.name,id=e.id} save(s) ui.note='First aura updated.' end
         I.SameLine()
         if I.SmallButton('Set aura 2') then cfg.botKeys.auras[2]={name=e.name,id=e.id} save(s) ui.note='Second aura updated.' end

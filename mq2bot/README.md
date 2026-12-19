@@ -1,4 +1,4 @@
-# MQ2Bot 2.4.11
+# MQ2Bot 2.5.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -138,13 +138,23 @@ Rotation spells support offensive, beneficial self and group casts. The rotation
 
 ## Bot Auto
 
-Open **Bot Auto** under **Party** to build an independent list of spells, disciplines and activated AAs for your EQEmu bots. Choose a recipient class, one bot or all spawned bots for each action, then enable **Bot Auto** and click **Save Bot Auto**. In combat, it runs the full list once per NPC target: MQ2Bot switches your target to yourself, sends the orders, then targets the NPC again. It works with the main controller stopped and does not start combat or make your character attack.
+Open **Party → Bot Auto**. Each action has its own row. Use the checkbox to disable an action without deleting it. **Up** and **Down** change its order.
 
-Quick Burn sends list entries at 250 ms intervals. EQEmu checks the bot's ability readiness when each command arrives, but does not return an acceptance result. If the AA picker does not contain a bot class's ability, use **Add an AA by ID** with that AA's EQEmu ID.
+- **Add actions** lets you pick a class and browse spells, disciplines or activated AAs. The default maximum level is **70**. Choose **Send to** for the recipients, then **Add to Bot Auto** or **Add to Burn**. Each list holds up to 50 actions.
+- **Automatic** runs once per living NPC during combat when **Enable Bot Auto** is checked, even when hunting is idle. Switching between living adds in the same fight does not repeat the list. **Quick Burn** or `/mq2bot quickburn` checks the list again on demand. Both skip disabled actions and actions on cooldown.
+- **Burn** holds a separate manual list. Select **Trigger Burn**, click **Burn** on the Orders bar or use `/mq2bot burn` in combat. **Require named target** is on by default. A second click on the bar cancels a running Burn.
 
-The **Burn sequence** is a separate manual queue. Add actions from the search results to **Burn**, arrange them in order, and set **Wait after (s)** on any action that needs a pause before the next one. Click **Trigger Burn**, the **Burn** button on the Orders HUD, or run `/mq2bot burn` to start the queue against your current target while you are in combat. **Require named target** is on by default. The sequence checks that the target stays the same and alive, and stops if the target changes or dies, or you change zones. For example, set a Berserker disc's wait to 40 seconds to give it time to finish before the next Berserker action is sent. You can make an in-game hotkey that runs `/mq2bot burn`.
+**Self** temporarily targets your character. **NPC** uses the original enemy. The defaults are Self for Automatic and NPC for Burn, including old rows with no target saved. You can change the target per row. MQ2Bot confirms each target switch and restores the living NPC after Self orders. Changing targets, leaving combat, dying or zoning ends the sequence.
 
-**Quick Burn** immediately repeats the Bot Auto list, even if it has already run on that target. It also switches to your character before sending the orders, then retargets the NPC. Click **Quick Burn** beside **Burn** on the compact Orders HUD or use `/mq2bot quickburn` (also `/mq2bot quick burn`). The target must be a living NPC and you must be in combat.
+### Timing a burn
+
+Choose **Rogue** and add **Twisted Chance Discipline** followed by **Frenzied Stabbing Discipline** to Burn. With a 30-second Twisted Chance, MQ2Bot schedules the next rogue discipline at least 31 seconds later, including a one-second buffer. It can send orders to monks and other classes during that wait. Orders to all bots or an individual bot may also need to wait when recipients overlap.
+
+Click **Timing** or the countdown on a row to see or change its settings.
+
+- **Cooldown (s)** is the time before that action is ready again. **Use automatic** restores the base recast from the spell or AA data. Zero disables the cooldown. Saved overrides, including older 60-second timers, are preserved.
+- **Wait after (s)** sets a minimum delay for subsequent actions to the same recipients in that run. Use it for AAs that need spacing, custom server durations or disciplines without client duration data. Zero keeps the automatic discipline spacing.
+- **Reset timer** clears the row's estimate if the server rejected an order. Timers start only when an order is sent. The server decides whether each bot can use the ability. MQ2Bot cannot confirm individual casts or see every bot's active effects.
 
 ## Boss Farm
 
@@ -296,23 +306,23 @@ When an approach stalls, sight stays blocked or the target's HP fails to drop, M
 
 Open **Bots → Orders** or run `/mq2bot bots`. Enable **Compact bar** or use `/mq2bot bar` to show only the movable buttons when the main window is closed. The recipient selector above the buttons controls Attack, Summon, Guard, Hold and Auras. Attack uses the living NPC you have targeted. Right-click Guard or Hold to clear it. You can also use **Clear guard** and **Clear hold** in Orders.
 
-Manual buttons send a command when clicked, even if the controller is idle or automatic combat orders are disabled. They never switch your game target. Auras requests Champion's Aura followed by Bloodlust Aura with a 100 ms gap. Change either one with **Set aura 1** or **Set aura 2** in Spells.
+Ordinary manual orders use your current target, even when the controller is idle or automatic combat orders are disabled. **Burn** and **Quick Burn** use the targets saved under [Bot Auto](#bot-auto). Auras requests Champion's Aura followed by Bloodlust Aura with a 100 ms gap. Change either one with **Set aura 1** or **Set aura 2** in Spells.
 
 ### Make a spell, discipline or AA button
 
-1. Open **Bots → Spells** or click **+ Key** on the bar. Choose **Both**, **Spell**, **Disc** or **AA**. Click **Find Cleaving Rage** for the Berserker example. For spells and disciplines, select a class, enter part of a name, and choose the desired rank. For AAs, leave the search blank to browse activated abilities across classes, or enter part of a name such as **Auspice of the Hunter** to narrow the list. The recipient class sets which bots receive the AA order.
+1. Open **Bots → Spells** or click **+ Key** on the bar. Select a class and **Both**, **Spell**, **Disc** or **AA**. Searches default to level 70. Set **Max level** to 0 for all levels. **Find Cleaving Rage** shows a Berserker example. For AAs, try **Ranger → Browse AAs → Choose an activated AA** and select **Auspice of the Hunter**. Choose **Any class** to browse across classes. The text filter is optional.
 2. Select the result, then check **Send to**. Choose **Berserker**, **All spawned bots** or a single bot by name. Review the generated command underneath. You can enter a shorter button label.
 3. Click **Add to bar** to save the button for the active profile. This does not cast. Click the new button to send the request. Its recipient stays fixed when the top selector changes.
 
 You can store 18 buttons. The compact bar shows six per page. **Orders** lets you reorder or remove buttons. An EQ social can run `/mq2bot key 1` to activate the first saved button. Changing the order also changes button numbers.
 
-The spell picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. AA search lists the current character's activated AAs; it does not provide a complete catalog for other bot classes. Use **Add an AA by ID** under **Bot Auto** for a cross-class AA. AA buttons and sequence steps send `^cast aa <ID> <recipient>`; spells and disciplines use `^cast spellid <ID> <recipient>`. EQEmu can disable commanded AA casts with its `AllowCastAAs` rule. When enabled, the server checks each bot's AA rank, cooldown and ability to cast. The command status reports a request, not a successful cast.
+The spell picker reads the local `spells_us.txt` in batches. AA search combines [EQEmu's AA data](https://github.com/EQEmu/EQEmu/blob/master/utils/sql/peq_aa_tables_post_rework.sql) with names from your client's `dbstr_us.txt`. It works across classes even if you have never purchased those AAs. Server customizations can change availability, level or reuse. If an entry is missing, expand **Server-specific AA by ID** and enter its name and AA group ID. AA orders send `^cast aa <ID> <recipient>`. Spells and disciplines use `^cast spellid <ID> <recipient>`. EQEmu can disable commanded AA casts with its `AllowCastAAs` rule.
 
 ### Hotkey cooldowns
 
-Saved spells, disciplines and custom `^cast spellid` buttons use the client's base recast time automatically. When MQ2Bot sends an order from the compact bar, **Bots → Orders** or `/mq2bot key`, the button shows a countdown and a progress bar. Green **Ready** means that the estimated cooldown has elapsed. The server can reject a cast or apply different reuse times to individual bots.
+Spells, disciplines and custom `^cast spellid` buttons use the client's base recast time automatically. Activated AA buttons use the catalog's base reuse when available. Sending an ability also starts timers for matching saved actions with the same recipients. The compact bar shows a countdown and a progress bar. Green **Ready** means the estimated cooldown has elapsed. The server can reject a cast or apply different reuse times to individual bots.
 
-- **Retry or clear.** Clicking again sends another order and keeps the original countdown running. Right-click the button to clear its timer without sending a command. The next use starts a fresh countdown.
+- **Retry or clear.** You can retry the same button without extending its cooldown. If you click a different timed discipline for the same bots too early, the order is withheld and its timer stays untouched. Right-click the original button to clear its timer and discipline wait if the server rejected it.
 - **Adjust a timer.** Open **Bots → Orders → Saved hotkeys** and click **Timer** next to a button. Enter seconds and click **Save timer**. Zero disables the timer. **Use automatic** restores the client recast. You can also set a timer for a heal preset or another custom command that has no automatic recast.
 - **Switch pages or zones.** The timer stays with its saved button, including when you reorder the list. Each button tracks its own recipients. Reloading MQ2Bot or switching profiles clears active countdowns and keeps saved timer settings.
 
@@ -336,7 +346,7 @@ A **Sequence** button sends several bot orders in the order you choose, such as 
 
 Use **Up**, **Down** and **Remove** to set the order. **Wait between steps** sets the gap from 100 ms to 10 seconds. Review the order list, give the button a label and click **Add to bar**. A sequence can have up to 12 steps and uses one of your 18 buttons. Create separate sequences for categories such as Quick Burn and Full Burn, then assign each to its own button or `/mq2bot key N`.
 
-Click the button once and MQ2Bot sends each step in turn. Spell, discipline and AA steps are checked again when you click, and a sequence that contains a changed or missing ability sends nothing. The command status shows `Sent step 2 of 4`. **Bots → Orders** shows **Stop running sequence** while one is active. Only one button runs at a time. Changing your target during a sequence does not stop it, so steps that act on your target use whatever you have targeted when they are sent. Sequences have no automatic cooldown. Click **Timer** next to the button in **Orders** to add one. Bot orders report a request, not a completed cast.
+Click the button once to send the steps in order. MQ2Bot validates the list first. **Bots → Orders** shows **Stop running sequence** while one is active. Only one button runs at a time. Steps normally use your current target. Timed disciplines added from the picker wait for the previous effect on the same recipients. Changing or losing the target during this wait cancels the remaining steps. Literal custom commands do not provide discipline duration data. To set a cooldown on the entire sequence, click **Timer** next to its button in **Orders**.
 
 AA steps use EQEmu's `^cast aa <ID>` bot order. Your own character's clickies and AAs belong in the rotation editor as **Burn** rows, not in a bot sequence.
 

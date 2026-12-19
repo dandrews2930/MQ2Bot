@@ -3,6 +3,8 @@
 local mq=require('mq')
 local T=mq.TLO
 local Config=require('config')
+local AA=require('bot_aa')
+local Auto=require('bot_auto')
 local M={}
 M.classes={'Warrior','Cleric','Paladin','Ranger','Shadow Knight','Druid','Monk','Bard',
     'Rogue','Shaman','Necromancer','Wizard','Magician','Enchanter','Beastlord','Berserker'}
@@ -47,7 +49,7 @@ end
 -- MQ returns the client's base RecastTime in milliseconds, including
 -- fractional seconds. Missing data must never prevent sending an order.
 function M.recast(pin,id)
-    if pin.aa then return end
+    if pin.aa then return AA.recast(pin.id) end
     if pin.kind=='custom' and type(pin.command)=='string' then
         id=tonumber((pin.command:lower()..' '):match('^%^cast%s+spellid%s+(%d+)%s'))
     elseif not pin.kind then id=id or verify(pin) end
@@ -89,7 +91,7 @@ function M.pin(keys,entry,who,label)
     local arg=M.recipient(who)
     if not arg or not entry or not entry.name or not entry.id then return nil,'Choose a spell and a valid recipient.' end
     for i,p in ipairs(keys.pins) do
-        if p.id==entry.id and p.aa==(entry.aa==true) and M.recipient(p.who)==arg then return nil,'Already on button '..i..'.' end
+        if p.id==entry.id and (p.aa==true)==(entry.aa==true) and M.recipient(p.who)==arg then return nil,'Already on button '..i..'.' end
     end
     if #keys.pins>=18 then return nil,'Remove a button before adding more.' end
     label=tidy(label)
@@ -108,7 +110,7 @@ function M.autoPin(auto,entry,who,label)
     end
     auto.pins=auto.pins or {}
     for _,p in ipairs(auto.pins) do
-        if p.id==entry.id and p.aa==(entry.aa==true) and M.recipient(p.who)==selector then
+        if p.id==entry.id and (p.aa==true)==(entry.aa==true) and M.recipient(p.who)==selector then
             return nil,'That action is already in Bot Auto.'
         end
     end
@@ -118,7 +120,7 @@ function M.autoPin(auto,entry,who,label)
     local aa=entry.aa==true
     auto.pins[#auto.pins+1]={id=entry.id,name=entry.name,label=label~='' and label or entry.name,
         who={mode=who.mode,class=who.class,name=who.name},disc=entry.disc,aa=aa,
-        cooldown=aa and 60 or nil}
+        target='self'}
     return true,'Added '..entry.name..' to Bot Auto.'
 end
 function M.burnPin(burn,entry,who,label)
@@ -129,7 +131,7 @@ function M.burnPin(burn,entry,who,label)
     end
     burn.pins=burn.pins or {}
     for _,p in ipairs(burn.pins) do
-        if p.id==entry.id and p.aa==(entry.aa==true) and M.recipient(p.who)==selector then
+        if p.id==entry.id and (p.aa==true)==(entry.aa==true) and M.recipient(p.who)==selector then
             return nil,'That action is already in the Burn list.'
         end
     end
@@ -169,6 +171,35 @@ local function stepLine(step,check)
         return 'cast aa '..id..' '..selector
     end
     return 'cast spellid '..id..' '..selector
+end
+M.order=stepLine
+
+function M.clearTimer(state,pin)
+    state.keyTimers[pin]=nil
+    Auto.clear(state,pin)
+end
+-- Match the actual order and recipient, including casts from a saved
+-- sequence. A skipped action never starts a timer on its button.
+function M.record(state,cfg,cmd,now,source)
+    if not cmd:match('^cast ') then return end
+    local keys=cfg.botKeys
+    local effect
+    if source and not source.kind and not source.command then
+        local id=tonumber(cmd:match('^cast %a+ (%d+) '))
+        startTimer(state,source,id,now)
+        if source.disc then Auto.record(state,source,id,now) effect=true end
+    end
+    for _,list in ipairs({keys,keys.auto,keys.burn}) do
+        for _,p in ipairs(list.pins) do
+            if p~=source and not p.kind and stepLine(p,false)==cmd then
+                startTimer(state,p,p.id,now)
+                if p.disc and not effect then
+                    Auto.record(state,p,p.id,now)
+                    effect=true
+                end
+            end
+        end
+    end
 end
 function M.addStep(draft,entry,who)
     draft.steps=draft.steps or {}
@@ -288,6 +319,8 @@ local function selfTarget()
     return id>0 and id==tonumber(T.Me.ID())
 end
 function M.request(state,cfg,action,who)
+    local j=state.botAutoJob or state.botBurn
+    if j and j.ownsTarget then notice(state,'Wait for the NPC to be retargeted.') return false end
     if state.keyJob then notice(state,'Finish the previous command first.') return false end
     local pin=type(action)=='number' and cfg.botKeys.pins[action] or nil
     if pin then who=pin.who
@@ -313,6 +346,7 @@ function M.request(state,cfg,action,who)
     state.keyJob={action=action,pin=pin,entries=entries,lines=lines,selector=selector,label=label,zone=state.zoneKey,
         custom=pin and pin.kind=='custom',heals=pin and pin.kind=='heals',
         sequence=pin and pin.kind=='sequence' or nil,
+        steps=pin and pin.kind=='sequence' and M.copySteps(pin.steps) or nil,
         gap=pin and pin.kind=='sequence' and (tonumber(pin.gap) or 0.5)*1000 or 100,
         total=lines and #lines or 1,sent=0,
         target=target,at=now,expires=now+1800,profile=cfg.profile}
@@ -347,18 +381,33 @@ local function send(state,cfg,now)
                     state.keyJob=nil notice(state,e.aa and 'AA changed or unavailable. Check the button in Spells.' or 'Spell changed or missing. Check the button in Spells.') return
                 end
                 job.lines[i]=e.aa and ('cast aa '..id..' '..job.selector) or ('cast spellid '..id..' '..job.selector)
-                if job.pin then job.spellID=id end
             end
         else
             job.lines[1]=M.actions[job.action]..' '..job.selector
             if job.action=='summon' and job.selector=='spawned' then job.lines[1]='summon all' end
         end
     end
+    local entry=job.steps and job.steps[job.sent+1] or job.pin
+    local wait=Auto.discWait(state,entry,now,not job.sequence)
+    if job.waitTarget and ((tonumber(T.Target.ID()) or 0)~=job.waitTarget or T.Target.Dead()) then
+        state.keyJob=nil notice(state,'Sequence stopped. Target changed while waiting.') return
+    end
+    if wait>0 then
+        if job.sequence then
+            job.waitTarget=tonumber(T.Target.ID()) or 0
+            job.at=now+math.min(250,wait)
+            job.expires=job.at+1800
+        else state.keyJob=nil end
+        notice(state,('Discipline active for %ds. %s'):format(math.ceil(wait/1000),job.sequence and 'Waiting.' or 'Retry later.'))
+        return
+    end
+    job.waitTarget=nil
     local cmd=table.remove(job.lines,1)
     if not cmd then state.keyJob=nil notice(state,'Choose an aura first.') return end
     mq.cmd('/say ^'..cmd)
+    M.record(state,cfg,cmd,now,entry)
     if job.pin then
-        startTimer(state,job.pin,job.spellID,now)
+        if job.pin.kind then startTimer(state,job.pin,nil,now) end
         job.pin=nil -- one clock even for a multi-line heal preset
     end
     job.sent=job.sent+1
@@ -370,325 +419,55 @@ local function send(state,cfg,now)
     end
 end
 
-local function beginAutoBatch(state,cfg,targetID,manual)
-    local auto=cfg.botKeys and cfg.botKeys.auto
-    if not auto or type(auto.pins)~='table' or #auto.pins==0 then
-        state.botAutoStatus='Add actions to Bot Auto first.'
-        return false,state.botAutoStatus
-    end
-    if state.botAutoJob or state.botBurn or state.keyJob then
-        state.botAutoStatus='Finish the current bot command first.'
-        return false,state.botAutoStatus
-    end
-    local me,target=T.Me,T.Target
-    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or me.Dead() or me.Hovering()
-        or not cfg.profile or cfg.profile~=Config.identity() then
-        state.botAutoStatus='Quick Burn requires the active character in game.'
-        return false,state.botAutoStatus
-    end
-    targetID=targetID or tonumber(target.ID()) or 0
-    if targetID<=0 or (tonumber(target.ID()) or 0)~=targetID or target.Type()~='NPC'
-        or target.Dead()~=false then
-        state.botAutoStatus='Target a living NPC before using Bot Auto.'
-        return false,state.botAutoStatus
-    end
-    if me.Combat()~=true and me.CombatState()~='COMBAT' then
-        state.botAutoStatus='Enter combat before using Bot Auto.'
-        return false,state.botAutoStatus
-    end
-    local pins={}
-    for i,pin in ipairs(auto.pins) do pins[i]=pin end
-    local zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance())
-    if state.botAutoSeenZone~=zone then state.botAutoSeenZone,state.botAutoSeen=zone,{} end
-    state.botAutoSeen=state.botAutoSeen or {}
-    local name=target.CleanName() or ''
-    state.botAutoJob={phase='self',pins=pins,index=1,nextAt=mq.gettime(),target=targetID,
-        targetName=name,me=tonumber(me.ID()),zone=zone,profile=cfg.profile,manual=manual==true}
-    mq.cmdf('/target id %d',tonumber(me.ID()))
-    state.botAutoStatus='Targeting yourself for '..(manual and 'Quick Burn' or 'Bot Auto')
-    return true,state.botAutoStatus
-end
-
-function M.triggerQuickBurn(state,cfg)
-    if state.botAutoJob then return false,'Bot Auto is already running.' end
-    return beginAutoBatch(state,cfg,nil,true)
-end
-
-local function runAutoBatch(state,cfg,now)
-    local job=state.botAutoJob
-    if not job then return false end
-    local me,target=T.Me,T.Target
-    local zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance())
-    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or me.Dead() or me.Hovering()
-        or Config.identity()~=job.profile or cfg.profile~=job.profile or zone~=job.zone then
-        if job.index==1 then state.botAutoSeen[job.target]=nil end
-        state.botAutoJob=nil
-        state.botAutoStatus='Stopped: character or zone changed.'
-        return true
-    end
-    local targetID=tonumber(target.ID()) or 0
-    if job.phase=='self' then
-        if targetID==job.me then
-            job.phase='send'
-            job.nextAt=now
-            state.botAutoSeen[job.target]=job.targetName
-        elseif targetID~=0 and targetID~=job.target then
-            state.botAutoJob=nil
-            state.botAutoStatus='Stopped: target changed before Bot Auto started.'
-            return true
-        elseif now-job.nextAt>3000 then
-            state.botAutoJob=nil
-            state.botAutoStatus='Stopped: could not target yourself.'
-            return true
-        else return true end
-    elseif job.phase=='send' and targetID~=job.me then
-        state.botAutoJob=nil
-        state.botAutoStatus='Stopped: target changed while sending Bot Auto.'
-        return true
-    elseif job.phase=='retarget' then
-        if targetID==job.target then
-            state.botAutoJob=nil
-            state.botAutoStatus=job.manual and 'Quick Burn complete.' or 'Bot Auto complete for this target.'
-        elseif targetID~=0 and targetID~=job.me then
-            state.botAutoJob=nil
-            state.botAutoStatus='Finished sending; target was changed manually.'
-        elseif now-job.nextAt>3000 then
-            state.botAutoJob=nil
-            state.botAutoStatus='Finished sending; could not retarget the NPC.'
-        end
-        return true
-    end
-    if state.keyJob then state.botAutoStatus='Waiting for the current bot order' return true end
-    if now<job.nextAt then return true end
-    local pin=job.pins[job.index]
-    if not pin then
-        job.phase='retarget'
-        job.nextAt=now
-        mq.cmdf('/target id %d',job.target)
-        state.botAutoStatus='Retargeting NPC'
-        return true
-    end
-    local selector=M.recipient(pin.who)
-    local id
-    if pin.aa then id=type(pin.id)=='number' and pin.id>0 and pin.id%1==0 and pin.id
-    else id=verify(pin) end
-    if not selector or not id then
-        job.index=job.index+1 -- Skip invalid rows without abandoning the remaining actions.
-        job.nextAt=now+100
-        state.botAutoStatus='Skipping unavailable action '..(pin.name or '?')
-        return true
-    end
-    if (tonumber(T.Target.ID()) or 0)~=job.me then return true end
-    mq.cmd('/say ^'..(pin.aa and 'cast aa ' or 'cast spellid ')..id..' '..selector)
-    state.botAutoSeen[job.target]=job.targetName
-    job.index=job.index+1
-    job.nextAt=now+250
-    state.botAutoStatus='Sent '..pin.name
-    return true
-end
-
-local function autoUse(state,cfg,now)
-    if state.botAutoJob then runAutoBatch(state,cfg,now) return end
-    local auto=cfg.botKeys and cfg.botKeys.auto
-    if not auto or not auto.enabled or type(auto.pins)~='table' or #auto.pins==0 then state.botAutoStatus='Off' return end
-    local me=T.Me
-    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or (tonumber(me.ID()) or 0)<=0
-        or not cfg.profile or cfg.profile~=Config.identity() then return end
-    if me.Combat()~=true and me.CombatState()~='COMBAT' then state.botAutoStatus='Waiting for combat' return end
-    if state.keyJob or state.botBurn or me.Dead() or me.Hovering() then return end
-    local target=T.Target
-    local targetID=tonumber(target.ID()) or 0
-    if targetID<=0 or target.Type()~='NPC' or target.Dead()~=false then
-        state.botAutoStatus='Waiting for a living NPC target'
-        return
-    end
-    local zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance())
-    if state.botAutoSeenZone~=zone then state.botAutoSeenZone,state.botAutoSeen=zone,{} end
-    state.botAutoSeen=state.botAutoSeen or {}
-    local targetName=target.CleanName() or ''
-    if state.botAutoSeen[targetID]==targetName then
-        state.botAutoStatus='Already used on this target; use Quick Burn to repeat.'
-        return
-    end
-    beginAutoBatch(state,cfg,targetID,false)
-end
-
-function M.triggerBurn(state,cfg)
-    local burn=cfg.botKeys and cfg.botKeys.burn
-    if state.botBurn or state.botAutoJob then return false,'Finish the current bot ability sequence first.' end
-    if not burn or type(burn.pins)~='table' or #burn.pins==0 then
-        state.botBurnStatus='Add actions to the Burn list first.'
-        return false,state.botBurnStatus
-    end
-    local me,target=T.Me,T.Target
-    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or me.Dead() or me.Hovering()
-        or not cfg.profile or cfg.profile~=Config.identity() then
-        state.botBurnStatus='Burn requires the active character in game.'
-        return false,state.botBurnStatus
-    end
-    if me.Combat()~=true and me.CombatState()~='COMBAT' then
-        state.botBurnStatus='Enter combat before triggering Burn.'
-        return false,state.botBurnStatus
-    end
-    local id=tonumber(target.ID()) or 0
-    if id<=0 or target.Type()~='NPC' or target.Dead()~=false then
-        state.botBurnStatus='Target a living named NPC before triggering Burn.'
-        return false,state.botBurnStatus
-    end
-    if burn.requireNamed~=false and target.Named()~=true then
-        state.botBurnStatus='The target is not marked as named. Turn off Require named target to use Burn here.'
-        return false,state.botBurnStatus
-    end
-    local pins={}
-    for i,pin in ipairs(burn.pins) do pins[i]=pin end
-    state.botBurn={index=1,pins=pins,nextAt=mq.gettime(),target=id,name=target.CleanName(),
-        zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance()),profile=cfg.profile}
-    state.botBurnStatus='Burn started on '..(target.CleanName() or 'target')
-    return true,state.botBurnStatus
-end
-
-function M.cancelBurn(state,message)
-    if not state.botBurn then return false end
-    state.botBurn=nil
-    state.botBurnStatus=message or 'Burn cancelled.'
-    return true
-end
-
-local function burnTick(state,cfg,now)
-    local job=state.botBurn
-    if not job then return end
-    local me,target=T.Me,T.Target
-    local zone=tostring(T.Zone.ID())..'/'..tostring(me.Instance())
-    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or me.Dead() or me.Hovering()
-        or Config.identity()~=job.profile or cfg.profile~=job.profile or zone~=job.zone then
-        M.cancelBurn(state,'Burn cancelled: character or zone changed.')
-        return
-    end
-    if (tonumber(target.ID()) or 0)~=job.target or target.Type()~='NPC' or target.Dead()~=false
-        or target.CleanName()~=job.name then
-        M.cancelBurn(state,'Burn cancelled: target changed or died.')
-        return
-    end
-    local burn=cfg.botKeys.burn
-    if burn.requireNamed~=false and target.Named()~=true then
-        M.cancelBurn(state,'Burn cancelled: target is no longer marked named.')
-        return
-    end
-    if state.keyJob then state.botBurnStatus='Waiting for the current bot order' return end
-    if now<job.nextAt then
-        local pin=job.pins[job.index]
-        state.botBurnStatus=('Next: %s in %ds'):format(pin and pin.name or 'action',math.ceil((job.nextAt-now)/1000))
-        return
-    end
-    local pin=job.pins[job.index]
-    if not pin then
-        M.cancelBurn(state,'Burn sequence complete.')
-        return
-    end
-    local selector=M.recipient(pin.who)
-    local id
-    if pin.aa then id=type(pin.id)=='number' and pin.id>0 and pin.id%1==0 and pin.id
-    else id=verify(pin) end
-    if not selector or not id then
-        M.cancelBurn(state,'Burn cancelled: '..(pin.name or 'action')..' is invalid. Check the action in Bot Auto.')
-        return
-    end
-    if (tonumber(T.Target.ID()) or 0)~=job.target or target.Dead()~=false then
-        M.cancelBurn(state,'Burn cancelled: target changed or died.')
-        return
-    end
-    mq.cmd('/say ^'..(pin.aa and 'cast aa ' or 'cast spellid ')..id..' '..selector)
-    job.index=job.index+1
-    job.nextAt=now+math.max(500,(tonumber(pin.waitAfter) or 0)*1000)
-    if job.index>#job.pins then M.cancelBurn(state,'Burn sequence complete.')
-    else state.botBurnStatus=('Sent %s; next action queued.'):format(pin.name) end
-end
+M.triggerQuickBurn=Auto.quick
+M.triggerBurn=Auto.burn
+M.cancelBurn=Auto.cancelBurn
+M.cancelAuto=Auto.cancel
+M.discDuration=Auto.duration
 
 -- Use the current client's spell file as a name index. Check results against
 -- the active spell TLO so ranks, levels and IDs follow the server's data.
-local catalog,source,aaCatalog
-local AA_SCAN_LIMIT=65535
-local function scanAAs(q)
-    if aaCatalog then
-        for _,entry in ipairs(aaCatalog) do
-            if q.query=='' or entry.name:lower():find(q.query,1,true) or entry.id==tonumber(q.text) then
-                q.rows[#q.rows+1]=entry
-            end
-        end
-        q.done=q.query~='' and (#q.rows..' matches') or (#q.rows..' activated AAs')
-        return
-    end
-    q.catalogRows=q.catalogRows or {}
-    local started=os.clock()
-    local budget=0.004 -- Keep the full AA database scan responsive in the draw loop.
-    while q.aaIndex<=AA_SCAN_LIMIT and os.clock()-started<budget do
-        local id=q.aaIndex
-        q.aaIndex=id+1
-        local ok,ability=pcall(function() return T.AltAbility(id) end)
-        if ok and ability then
-            local valid,actual,name,passive=pcall(function()
-                return tonumber(ability.ID()),ability.Name(),ability.Passive()
-            end)
-            if valid and actual==id and type(name)=='string' and name~='' and name~='NULL'
-                    and passive==false and not q.seen[id]
-                    and (q.query=='' or name:lower():find(q.query,1,true) or id==tonumber(q.text)) then
-                q.seen[id]=true
-                local row={id=id,name=name,aa=true}
-                q.catalogRows[#q.catalogRows+1]=row
-                if q.query=='' or name:lower():find(q.query,1,true) or id==tonumber(q.text) then
-                    q.rows[#q.rows+1]=row
-                end
-            end
-        end
-    end
-    q.status=('Scanning all-class AAs (%d / %d)'):format(math.min(q.aaIndex-1,AA_SCAN_LIMIT),AA_SCAN_LIMIT)
-    if q.aaIndex>AA_SCAN_LIMIT then
-        aaCatalog=q.catalogRows
-        q.catalogRows=nil
-        q.done=q.query~='' and (#q.rows..' matches') or (#q.rows..' activated AAs')
-        table.sort(q.rows,function(a,b) return a.name==b.name and a.id<b.id or a.name<b.name end)
-    end
-end
+local catalog,source
 local function closeFile()
     if source then source:close() source=nil end
 end
 function M.reset(state)
     closeFile()
     if catalog and not catalog.ready then catalog=nil end
-    aaCatalog=nil
+    AA.reset()
     state.keyJob,state.botSearch,state.keyStatus=nil,nil,nil
     state.keyTimers=setmetatable({},{__mode='k'})
-    state.botAuto,state.botAutoJob,state.botAutoSeen=nil,nil,nil
+    state.botAutoJob,state.botAutoSeen,state.botAutoSeenZone=nil,nil,nil
+    state.botAutoStatus,state.activeDiscs='Off',{}
     state.botBurn,state.botBurnStatus=nil,'Off'
 end
 local function addResult(q,key)
     local s,name,id=spell(key)
     if not s or q.seen[id] or (type(key)=='number' and key~=id) then return end
     if q.query~='' and not name:lower():find(q.query,1,true) and id~=tonumber(q.query) then return end
-    local level=q.class and tonumber(s.Level(q.class)()) or nil
-    if q.class and (not level or level<1 or level>=255 or (q.cap>0 and level>q.cap)) then return end
+    local level
+    if q.class or q.cap>0 then
+        for i=q.class or 1,q.class or 16 do
+            local n=tonumber(s.Level(i)())
+            if n and n>0 and n<255 and (not level or n<level) then level=n end
+        end
+        if not level or (q.cap>0 and level>q.cap) then return end
+    end
     local disc=s.IsSkill()==true or name:lower():find('discipline',1,true)~=nil
     if q.kind=='Disc' and not disc or q.kind=='Spell' and disc then return end
     q.seen[id]=true
     q.rows[#q.rows+1]={name=name,id=id,level=level,disc=disc}
 end
+M.defaultLevel=70
 function M.search(state,query,class,cap,kind)
     query=tidy(query)
-    state.botSearch={query=query:lower(),text=query,class=class,cap=cap or 0,kind=kind,rows={},seen={},i=1}
-    if kind=='AA' then
-        local q=state.botSearch
-        q.aaIndex=1
-        q.status='Scanning all-class AAs...'
-    end
+    state.botSearch={query=query:lower(),text=query,class=class,cap=cap or M.defaultLevel,kind=kind,rows={},seen={},i=1}
 end
 local function scan(state)
     local q=state.botSearch
     if not q then return end
-    if q.kind=='AA' then
-        if not q.done then scanAAs(q) end
-        return
-    end
     if q.done then return end
+    if q.kind=='AA' then AA.scan(q) return end
     if not q.started then
         q.started=true
         if q.query=='' and not q.class then q.done='Enter a name or select a class.' return end
@@ -761,14 +540,15 @@ end
 function M.tick(state,cfg)
     local ok,err=pcall(send,state,cfg,mq.gettime())
     if not ok then state.keyJob=nil notice(state,'Command unavailable. '..tostring(err)) end
-    local burnOK,burnErr=pcall(burnTick,state,cfg,mq.gettime())
-    if not burnOK then M.cancelBurn(state,'Burn stopped after an error: '..tostring(burnErr)) end
-    local autoOK,autoErr=pcall(autoUse,state,cfg,mq.gettime())
-    if not autoOK then state.botAutoStatus='Paused: '..tostring(autoErr) end
+    local autoOK,autoErr=pcall(Auto.tick,state,cfg,mq.gettime(),M)
+    if not autoOK then
+        Auto.cancel(state)
+        state.botAutoStatus='Stopped. '..tostring(autoErr)
+    end
     if state.botSearch and not state.botSearch.done then
         local success,why=pcall(scan,state)
         if not success then
-            closeFile() catalog=nil
+            closeFile() catalog=nil AA.reset()
             state.botSearch.done='Cannot read client spells. '..tostring(why)
         end
     end
