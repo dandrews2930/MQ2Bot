@@ -11,15 +11,22 @@ function M.reset()
 end
 M.reset()
 local function same() I.SameLine() end
-local function addZone(p,z)
+local function changed(s)
+    s.uiCommand='save'
+    ui.confirm,ui.remove,ui.note,s.farmNote=false,nil,nil,nil
+end
+local function focus(i)
+    ui.selected,ui.remove,ui.edit,ui.note,ui.boss=i,nil,nil,nil,''
+end
+local function addZone(s,p,z)
     local i,msg=Plan.addZone(p,z)
     ui.note=msg
-    if i then ui.selected,ui.zone,ui.remove=i,'',nil end
+    if i then focus(i) ui.zone='' changed(s) end
 end
-local function addBoss(entry,name)
+local function addBoss(s,entry,name)
     local ok,msg=Plan.addBoss(entry,name)
     ui.note=msg
-    if ok then ui.boss='' end
+    if ok then ui.boss,ui.edit='',nil changed(s) end
 end
 local function shift(t,i,d)
     local j=i+d
@@ -32,9 +39,10 @@ local function summary(s,cfg)
     local count,bosses=0,0
     local plan=f and f.plan or cfg.farm
     for _,z in ipairs(plan.zones) do
-        if z.enabled~=false then
+        local n=Plan.checked(z.bosses)
+        if z.enabled~=false and n>0 then
             count=count+1
-            for _,b in ipairs(z.bosses) do if b.enabled~=false then bosses=bosses+1 end end
+            bosses=bosses+n
         end
     end
     local fields={{'ZONES',count},{'BOSSES',bosses},{'KILLS',last.kills or 0},
@@ -126,8 +134,9 @@ local function importer(s,p)
             ui.importProblems=#problems>0 and problems or nil
             if report then
                 ui.importNote=Import.summary(report)
-                ui.importText,ui.selected,ui.remove='',1,nil
-                s.uiCommand='save'
+                ui.importText=''
+                focus(1)
+                changed(s)
             else ui.importNote=err end
         end
     end
@@ -140,78 +149,131 @@ local function importer(s,p)
         for _,line in ipairs(ui.importProblems) do I.TextDisabled('%s',line) end
     end
 end
-local function route(s,p)
-    local here=Plan.zone(T.Zone.ShortName())
-    I.SeparatorText('Destination order')
-    ui.zone=I.InputTextWithHint('##farmzone','Zone short name',ui.zone)
+-- Enabling a zone controls travel only. Selecting its name opens the
+-- independent boss list, including when that destination is switched off.
+local function allButtons(s,list,kind)
+    local on
+    if I.SmallButton('All '..kind) then on=true end
     same()
-    if I.Button('Add zone') then addZone(p,ui.zone) end
-    same()
-    if I.Button('Add current zone') then addZone(p,here) end
-    if #p.zones==0 then
-        I.TextWrapped('Add a zone, then choose its bosses. The route visits checked zones in order and skips bosses that are down.')
-        return
+    if I.SmallButton('None##'..kind) then on=false end
+    if on~=nil then
+        for _,entry in ipairs(list) do
+            if (entry.enabled~=false)~=on then entry.enabled=on changed(s) end
+        end
     end
-    ui.selected=math.min(ui.selected,#p.zones)
+    same()
+    I.TextDisabled('%d / %d checked',Plan.checked(list),#list)
+end
+local function toggle(s,entry,id)
+    local value,pressed=I.Checkbox(id,entry.enabled~=false)
+    if pressed then entry.enabled=value changed(s) end
+end
+local function zones(s,p,here)
+    I.SeparatorText('Zones')
+    allButtons(s,p.zones,'zones')
+    if I.BeginChild('##farmzones',I.vector(0,147),false) then
+        if #p.zones==0 then I.TextWrapped('Add a zone below or import a route.') end
+        for n,z in ipairs(p.zones) do
+            toggle(s,z,'##visit_'..z.zone)
+            same()
+            local count=Plan.checked(z.bosses)
+            local detail=count==0 and 'No bosses' or ('%d/%d'):format(count,#z.bosses)
+            local label=('%02d    %s    %s###focus_%s'):format(n,z.zone,detail,z.zone)
+            local _,pressed=I.Selectable(label,n==ui.selected)
+            if pressed then focus(n) end
+        end
+    end
+    I.EndChild()
+    I.SetNextItemWidth(math.max(84,I.GetContentRegionAvail()-146))
+    ui.zone=I.InputTextWithHint('##farmzone','Short name',ui.zone)
+    same()
+    if I.Button('Add zone') then addZone(s,p,ui.zone) end
+    same()
+    if I.Button('Add here') then addZone(s,p,here) end
     local i=ui.selected
     local z=p.zones[i]
-    if I.BeginCombo('Destination',('%d / %d    %s'):format(i,#p.zones,z.zone)) then
-        for n,e in ipairs(p.zones) do
-            local label=('%02d    %s    (%d)%s'):format(n,e.zone,#e.bosses,e.enabled==false and '    Off' or '')
-            if I.Selectable(label,n==i) then ui.selected,ui.remove,ui.note=n,nil,nil end
-        end
-        I.EndCombo()
-    end
+    if not z then return end
+    if I.SmallButton('Earlier') and i>1 then ui.selected=shift(p.zones,i,-1) changed(s) end
     same()
-    z.enabled=I.Checkbox('Visit zone',z.enabled~=false)
-    if I.SmallButton('Earlier') then ui.selected=shift(p.zones,i,-1) end
-    same()
-    if I.SmallButton('Later') then ui.selected=shift(p.zones,i,1) end
+    if I.SmallButton('Later') and i<#p.zones then ui.selected=shift(p.zones,i,1) changed(s) end
     same()
     if ui.remove==z then
-        if I.SmallButton('Confirm remove zone') then table.remove(p.zones,i) ui.remove=nil return end
+        if I.SmallButton('Confirm remove zone') then
+            table.remove(p.zones,i)
+            focus(math.max(1,math.min(i,#p.zones)))
+            changed(s)
+        end
         same()
         if I.SmallButton('Cancel##zone') then ui.remove=nil end
     elseif I.SmallButton('Remove zone') then ui.remove=z end
-    I.SeparatorText('Bosses in '..z.zone)
+end
+local function bosses(s,z,here)
+    I.SeparatorText(z and ('Bosses in '..z.zone..(z.enabled==false and '  /  Zone off' or '')) or 'Bosses')
+    if not z then I.TextWrapped('Select a zone to choose its bosses.') return end
+    allButtons(s,z.bosses,'bosses')
+    local remove,move,delta
+    if I.BeginChild('##farmbosses_'..z.zone,I.vector(0,147),false) then
+        if #z.bosses==0 then I.TextWrapped('Add a boss below. Zones without checked bosses are skipped.') end
+        for n,b in ipairs(z.bosses) do
+            local id='##boss'..n
+            toggle(s,b,b.name..id)
+            same()
+            if I.SmallButton((ui.edit==b and 'Done' or 'Edit')..id) then
+                if ui.edit==b then ui.edit=nil else ui.edit=b end
+            end
+            if ui.edit==b then
+                if I.SmallButton('Up'..id) and n>1 then move,delta=n,-1 end
+                same()
+                if I.SmallButton('Down'..id) and n<#z.bosses then move,delta=n,1 end
+                same()
+                if I.SmallButton('Remove'..id) then remove=n end
+            end
+        end
+    end
+    I.EndChild()
+    if remove then table.remove(z.bosses,remove) ui.edit=nil changed(s) end
+    if move then shift(z.bosses,move,delta) changed(s) end
+    I.SetNextItemWidth(math.max(90,I.GetContentRegionAvail()-88))
     ui.boss=I.InputTextWithHint('##farmboss','Exact NPC name or search',ui.boss)
     same()
-    if I.Button('Add boss') then addBoss(z,ui.boss) end
+    if I.Button('Add boss') then addBoss(s,z,ui.boss) end
     if here==z.zone then
-        same()
-        if I.Button('Add target') then
-            if T.Target.Type()=='NPC' and T.Target.Dead()==false then addBoss(z,T.Target.CleanName())
+        if I.SmallButton('Add target') then
+            if T.Target.Type()=='NPC' and T.Target.Dead()==false then addBoss(s,z,T.Target.CleanName())
             else ui.note='Target a live NPC.' end
         end
         same()
-        if I.Button('Scan NPCs') then s.farmList={zone=here,rows={},seen={},next=1} end
+        if I.SmallButton('Scan NPCs') then s.farmList={zone=here,rows={},seen={},next=1} end
         local a=s.farmList
         if a and a.zone==here then
             if not a.done then I.TextDisabled('Scanning NPCs...')
             elseif I.BeginCombo('Live NPCs','Select to add  /  '..#a.rows..' names') then
                 for _,row in ipairs(a.rows) do
-                    if row.name:lower():find(ui.boss:lower(),1,true)
-                            and I.Selectable((row.named and '* ' or '')..row.name,false) then addBoss(z,row.name) end
+                    if row.name:lower():find(ui.boss:lower(),1,true) then
+                        local _,pressed=I.Selectable((row.named and '* ' or '')..row.name,false)
+                        if pressed then addBoss(s,z,row.name) end
+                    end
                 end
                 I.EndCombo()
             end
         end
-    else I.TextDisabled('Visit the zone to scan live NPCs or add your target.') end
-    local remove,move,delta
-    for n,b in ipairs(z.bosses) do
-        local id='##boss'..n
-        b.enabled=I.Checkbox(id,b.enabled~=false)
-        same()
-        if I.SmallButton('Up'..id) then move,delta=n,-1 end
-        same()
-        if I.SmallButton('Down'..id) then move,delta=n,1 end
-        same()
-        if I.SmallButton('Remove'..id) then remove=n end
-        same()
-        I.TextWrapped('%d. %s',n,b.name)
+    elseif z.enabled==false then I.TextDisabled('Selections are saved while this zone is off.')
+    elseif Plan.checked(z.bosses)==0 then I.TextDisabled('Skipped until you check a boss.') end
+end
+local function route(s,p)
+    local here=Plan.zone(T.Zone.ShortName())
+    ui.selected=math.max(1,math.min(ui.selected,#p.zones))
+    I.TextWrapped('Check zones to visit. Click a zone name to choose its bosses. List changes save automatically.')
+    local w=I.GetContentRegionAvail()
+    local wide=w>=650
+    local left=wide and math.floor(w*.44) or w
+    if I.BeginChild('##farm_destinations',I.vector(left,305),true) then zones(s,p,here) end
+    I.EndChild()
+    if wide then same() end
+    if I.BeginChild('##farm_targets',I.vector(0,here==((p.zones[ui.selected] or {}).zone) and 338 or 305),true) then
+        bosses(s,p.zones[ui.selected],here)
     end
-    if remove then table.remove(z.bosses,remove) end
-    if move then shift(z.bosses,move,delta) end
+    I.EndChild()
 end
 
 function M.draw(s,cfg)

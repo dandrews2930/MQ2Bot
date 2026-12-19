@@ -5,6 +5,7 @@ local D=require('moon_skin')
 local Keys=require('bot_keys')
 local Data=require('bot_data')
 local Items=require('gear_items')
+local BagUpgrades=require('bag_upgrades')
 local M={}
 local function group(r)
     if not r.group then return '--' end
@@ -211,10 +212,87 @@ local function ranking(s,c,ui)
     end
 end
 
+local function bagResults(s,cfg,g)
+    local report=g.bagReport
+    if not report then return end
+    local held=0
+    for _,e in ipairs(report.rows) do if e.review then held=held+1 end end
+    I.SeparatorText(('Results    %d equipped    %d awaiting review'):format(report.given,held))
+    if report.zone~=s.zoneKey or report.profile~=cfg.profile then
+        I.TextWrapped('Zone or character changed. Scan again to refresh recommendations.')
+        return
+    end
+    -- Keep player decisions above the activity history, even after a give.
+    for _,review in ipairs({true,false}) do
+        for i,e in ipairs(report.rows) do
+            if (e.player~=nil)==review then
+                I.TextWrapped('%s%s   /   Pack %d, slot %d   /   %s',review and 'YOU   ' or '',
+                    e.item.name,e.pack.index,e.slot,e.status or 'Checking')
+                if review then I.TextWrapped('Your gear   /   %s',e.player) end
+                local b=e.bot
+                if b then
+                    I.TextDisabled('%s   /   %s   /   %+d vs %s',b.name,b.slot,b.score,b.current or '?')
+                    if e.review and not g.job and not g.request and BagUpgrades.allowed(cfg,e.pack) then
+                        if I.SmallButton(('Give to %s / %s##bag%d'):format(b.name,b.slot,i)) then
+                            g.request={mode='bagReview',entry=e,index=i}
+                        end
+                    end
+                end
+                I.Separator()
+            end
+        end
+    end
+end
+
+local function bagPane(s,cfg,g,ui)
+    if g.job then
+        if I.Button('Stop bag upgrades') then g.request={mode='cancel'} end
+        if g.job.bags then I.SameLine() I.TextDisabled('%s',BagUpgrades.progress(g.job.bags)) end
+        I.TextWrapped('%s',g.note)
+        bagResults(s,cfg,g)
+        return
+    end
+    if I.Button('Back to upgrades') then g.bagPane=false s.comparison=nil return end
+    if g.bagReport then
+        I.SameLine()
+        if I.Button(g.showPacks and 'Show results' or 'Choose bags') then g.showPacks=not g.showPacks end
+    end
+    I.TextWrapped('%s',g.note)
+    if not g.showPacks and g.bagReport then bagResults(s,cfg,g) return end
+    I.SeparatorText('Allowed bags')
+    I.TextWrapped('Check bags containing gear for your bots. Selections save by pack number and bag type.')
+    if next(cfg.raid.gearBags) and I.SmallButton('Clear bag selections') then
+        cfg.raid.gearBags={}
+        s.uiCommand='save'
+    end
+    local n=0
+    for _,pack in ipairs(g.packs or {}) do
+        local value,change=I.Checkbox(('Pack %d    %s##equipBag%d'):format(pack.index,pack.name,pack.index),
+            BagUpgrades.allowed(cfg,pack))
+        if change then
+            cfg.raid.gearBags[pack.index]=value and {id=pack.id,name=pack.name} or nil
+            s.uiCommand='save'
+        end
+        if value then n=n+1 end
+    end
+    if not g.packs then I.TextDisabled('Reading pack slots...')
+    elseif #g.packs==0 then I.TextDisabled('No carried bags found.') end
+    I.Separator()
+    ui.details=I.Checkbox('Open item links for stats',ui.details)
+    I.TextWrapped('Scan and equip sends real items to your raid bots and can replace worn gear. Possible upgrades for you stay in your bags for review under YOU.')
+    if s.farm or (s.engaged and not s.paused) then I.TextDisabled('Stop Boss Farm or pause hunting first.')
+    elseif n==0 then I.TextDisabled('Choose at least one bag.')
+    elseif not g.request and I.Button('Scan and equip') then
+        g.request={mode='bags',details=ui.details}
+        g.showPacks=false
+    end
+end
+
 function M.draw(s,cfg,ui)
     s.gearSeen=mq.gettime()
     D.choose(cfg.ui)
     local g,c=s.gear,s.comparison
+    if g.bagPane then return bagPane(s,cfg,g,ui) end
     local id=c and c.id or 0
     if ui.id~=id or (id~=0 and not Items.sameStack(ui.item,c.item)) then
         ui.id,ui.item,ui.pick,ui.page,ui.bot=id,c and c.item,nil,1,nil
@@ -225,6 +303,8 @@ function M.draw(s,cfg,ui)
         I.SameLine() I.TextDisabled('Completed %d bots   /   %d items read',j.done,j.read)
     elseif id==0 then
         if I.Button('Scan raid') then g.request={mode='raid',details=ui.details} end
+        I.SameLine()
+        if I.Button('Bag upgrades') then g.bagPane,g.showPacks,g.packs=true,true,nil end
         I.SameLine()
         if I.Button('Read missing stats') then g.request={mode='stats'} end
         I.SameLine()

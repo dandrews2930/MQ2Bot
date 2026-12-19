@@ -44,6 +44,13 @@ function M.addBoss(entry,name)
     return true
 end
 
+-- Old profiles with no enabled field keep their original selections.
+function M.checked(list)
+    local n=0
+    for _,entry in ipairs(list) do if entry.enabled~=false then n=n+1 end end
+    return n
+end
+
 function M.build(cfg)
     local plan=M.copy(cfg.farm)
     plan.hub,plan.gate,plan.porter=M.zone(plan.hub),M.clean(plan.gate),M.clean(plan.porter)
@@ -52,7 +59,7 @@ function M.build(cfg)
     local source=plan.zones
     plan.zones={}
     for _,v in ipairs(source) do
-        if v.enabled~=false then
+        if v.enabled~=false and M.checked(v.bosses)>0 then
             local i,err=M.addZone(plan,v.zone)
             if not i then return nil,err end
             for _,b in ipairs(v.bosses) do
@@ -61,10 +68,9 @@ function M.build(cfg)
                     if not ok then return nil,why end
                 end
             end
-            if #plan.zones[i].bosses==0 then return nil,'Select a boss in '..v.zone..' or disable the zone.' end
         end
     end
-    if #plan.zones==0 then return nil,'Add a zone and select at least one boss.' end
+    if #plan.zones==0 then return nil,'Check at least one zone and a boss in that zone.' end
     plan.delay=math.min(3600,math.max(30,tonumber(plan.delay) or 300))
     return plan
 end

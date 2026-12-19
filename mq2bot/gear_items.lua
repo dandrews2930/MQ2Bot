@@ -217,12 +217,12 @@ function M.row(c,b,slot,group,source)
 end
 -- Kept separate from bot recipients and refreshed even when the bot ranking
 -- is cached. Read both sides of paired slots before checking lore.
-function M.player(c)
+function M.player(c,source)
     local me=mq.TLO.Me
     local p={name=read(function() return me.Name() end) or 'Player',rows={},items={},
         class=Keys.classID(read(function() return me.Class.ShortName() end)),
         level=tonumber(read(function() return me.Level() end) or nil)}
-    local usable=read(function() return mq.TLO.Cursor.CanUse() end)
+    local usable=read(function() return (source or mq.TLO.Cursor).CanUse() end)
     if #c.slots==0 then p.reason='No wearable slots'
     elseif not p.class or not p.level then p.reason='Waiting for character data'
     elseif p.level<c.req then p.reason='Requires level '..c.req

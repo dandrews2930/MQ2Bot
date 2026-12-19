@@ -1,4 +1,4 @@
-# MQ2Bot 2.2.0
+# MQ2Bot 2.3.0
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -144,8 +144,8 @@ Open **Boss Farm** in the sidebar or Classic tabs. The mode starts disabled. **E
 
 1. Form your bot raid. Check that the EQEmu bot commands work and that you have MQ2Nav and the hub mesh. Keep free bag space and a clear cursor. For an initial test, use one zone, one boss and leave auto-equip off.
 2. Open **Travel and gear**. The defaults are **nexus**, **Nexus Wayfarer** and **Deletar's Guiding Sigil**. For another server, enter the exact NPC and item names. **Use target** reads an NPC and **Use cursor** reads the gate item. Put it back in your bags before starting.
-3. Under **Route**, enter a short name and click **Add zone**, or use **Add current zone**. Choose a destination in the dropdown. **Earlier** and **Later** reorder it. Uncheck **Visit zone** to skip it without losing its bosses.
-4. Enter the exact clean NPC name and click **Add boss**. In that zone you can also use **Add target** or **Scan NPCs** and pick a live entry. Named NPCs appear first with a star. Type part of a name to narrow the menu. Reorder or uncheck individual bosses. Every enabled destination needs a checked boss.
+3. Under **Route**, enter a short name and click **Add zone**, or use **Add here** for your current zone. Check the zones to visit. Click a zone name to edit its bosses, even when the zone is off. **Earlier** and **Later** reorder the highlighted zone. Unchecking a zone keeps its boss selections.
+4. Enter the exact clean NPC name and click **Add boss**. In that zone you can also use **Add target** or **Scan NPCs** and pick a live entry. Named NPCs appear first with a star. Type part of a name to narrow the menu. Check the bosses you want. **Edit** reveals reordering and removal. Each list has its own **All** and **None** buttons. Edits save to the current character profile automatically. The route skips zones with no checked bosses and needs at least one checked zone with a checked boss.
 5. Click **Check setup** to validate the route and gate item. Enable the mode, click **Save route**, stop normal hunting and click **Start route**. The route is saved with your character profile. Your ordinary combat, camp, follow and loot setup stays separate.
 
 ### Import or share a route
@@ -300,6 +300,17 @@ The presets send `^spellmaxthresholds` for `hotheals`, `fastheals` and `veryfast
 - **Upgrades** scans your own raid bots, compares equipment and handles individual item handoffs. Live groups take precedence, including ungrouped members. An asterisk marks a planned group.
 
 If present, the EmuBot server database in MacroQuest resources and the JSON layouts in `config/EmuBot` are read-only. **Refresh EmuBot** reloads those files. Cached gear reflects the last EmuBot scan. The optional integrations use lsqlite3 and dkjson. The hotbar and live raid view work without an EmuBot database.
+
+## Bag upgrades
+
+**Scan and equip makes real transfers and can replace worn gear.** This is a separate, one-time action. Boss Farm still fills empty slots only.
+
+1. Stop Boss Farm, pause normal hunting, clear your cursor and leave bag space for returned gear. Open **Bots → Upgrades → Bag upgrades**.
+2. Check only packs containing gear you are willing to give to your bots. No bags are allowed by default. Choices save by pack number, bag name and item ID for this character. An identical bag in the same position shares that permission. Use **Clear bag selections** to forget all permissions.
+3. Click **Scan and equip**. MQ2Bot takes a snapshot of single wearable items in the checked bags, scans your own live raid bots and sends one verified positive upgrade at a time. **Open item links for stats** lets it read missing bot stats through MQ2ItemDisplay. A piercing weapon may also open an item window for Backstab verification. The score estimates base stats and does not account for focus effects, procs or augments. Keep special gear in an unchecked pack.
+4. Review the results. **YOU** marks items with a possible player upgrade or uncertain worn stats. They stay in your bags. To send one to the suggested bot, click its named **Give** button. **Choose bags** returns to the checklist. Each run needs a new click.
+
+Leave your inventory and cursor alone during a batch. MQ2Bot rechecks the bag, cursor, owner, bot and worn slot before each exchange. After verifying the requested slot it uses `/autoinv` only for a matching returned item. Returned gear is excluded from the current run. **Stop bag upgrades** cancels further work. A give already sent cannot be undone. If a check fails, inspect your bags, bot and cursor before trying again.
 
 ## Raid gear management
 
@@ -459,7 +470,7 @@ See **Profiles and migration** above for settings locations. Importing a v0.2 sh
 | `moon_shell.lua`, `moon_skin.lua`, `moon_keep.lua`, `moon_view.lua` | Moonlit Keep window, themes, landscape, live overview and HUD |
 | `radar.lua`, `moon_radar.lua` | Camp and character scans, map, mob rule controls and estimated respawn timers |
 | `bot_keys.lua`, `bot_desk.lua`, `bot_data.lua`, `raid_tools.lua` | Manual orders, ability search, compact hotbar, optional EmuBot imports and raid planning |
-| `gear.lua`, `gear_items.lua`, `gear_view.lua` | Raid inventory scans, role-based comparisons and verified handoffs |
+| `gear.lua`, `gear_items.lua`, `gear_view.lua`, `bag_upgrades.lua` | Raid inventory scans, role-based comparisons, allowed bags and verified handoffs |
 | `boss_plan.lua`, `boss_farm.lua`, `boss_gear.lua`, `boss_view.lua`, `boss_import.lua` | Boss route editor, text import and export, travel, encounters and distribution of verified drops |
 | `monitor_view.lua`, `dps.lua`, `spawn_watch.lua` | Session tools, damage, named alerts and timer learning |
 | `records.lua`, `zone_profiles.lua` | History checkpoints and automatic zone settings |

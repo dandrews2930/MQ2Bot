@@ -5,6 +5,7 @@ local T=mq.TLO
 local Config=require('config')
 local Keys=require('bot_keys')
 local Items=require('gear_items')
+local BagUpgrades=require('bag_upgrades')
 local Recovery=require('recovery')
 local Update=require('update')
 local M={}
@@ -40,6 +41,12 @@ end
 local function finish(s,msg,warning)
     local g=s.gear
     local request=g.job and g.job.routeRequest or g.request
+    if warning and g.job and g.job.bags then
+        local batch=g.job.bags
+        local e=batch.queue[batch.index]
+        if e and not e.review then e.status='Stopped' end
+        if (tonumber(T.Cursor.ID()) or 0)>0 then msg=msg..' Check the cursor.' end
+    end
     if g.job and g.job.sent and warning then
         msg=msg..' Give already sent. Check the bot and cursor before trying again.'
     end
@@ -121,7 +128,10 @@ local function guard(s,cfg,j)
             or T.Window('TradeWnd').Open() or T.Window('GiveWnd').Open() then return 'Close loot, trade and confirmation windows.' end
     if j and j.give then
         if not j.sent and not Items.sameCursor(j.give.item,Items.cursor()) then return 'Cursor item changed.' end
-    elseif (tonumber(T.Cursor.ID()) or 0)>0 then return 'Clear the cursor before scanning.' end
+    -- During pickup the bag job verifies the cursor and vacated slot together.
+    elseif not (j and j.phase=='pickup') and (tonumber(T.Cursor.ID()) or 0)>0 then
+        return 'Clear the cursor before scanning.'
+    end
 end
 
 local function eligible(s,j)
@@ -156,6 +166,12 @@ local function needStats(item,roguePrimary)
         or roguePrimary and (not item.weaponType or Items.piercing(item) and not item.backstab))
 end
 local function complete(s,j)
+    if j.bags then
+        if not next(j.bags.scanned) then return finish(s,'No owned raid bots scanned in zone.',true) end
+        j.phase,j.details='bags',false
+        s.gear.note='Checking allowed bags for upgrades'
+        return
+    end
     local msg=('Scanned %d bots. %d unavailable.'):format(j.done,j.skipped)
     if j.onlyStats then msg='Stat check complete.' end
     if #j.links>0 then
@@ -201,10 +217,16 @@ local function start(s,cfg,req,now)
         names={},done=0,skipped=0,index=1,links={},byLink={},read=0,details=req.details,
         onlyStats=req.mode=='stats',name=req.name,give=req.mode=='give' and req or nil}
     if req.route then j.routeRequest=req end
+    j.bags=req.bags
     g.job=j
     local reason=guard(s,cfg,j)
     if reason then return finish(s,reason,true) end
     g.profile=cfg.profile
+    if req.mode=='bags' or req.mode=='bagReview' then
+        local err=BagUpgrades.begin(s,cfg,j,req)
+        if err then return finish(s,err,true) end
+        if req.mode=='bagReview' then return end
+    end
     if j.onlyStats then
         for key,b in pairs(g.bots) do
             if s.liveBots.raid[key] then
@@ -282,10 +304,11 @@ local function remember(s,j)
     if j.routeRequest and not j.give then
         j.routeRequest.scanned[j.key]=j.spawn
     end
+    if j.bags and not j.give then j.bags.scanned[j.key]=j.spawn end
     s.comparison=nil
 end
 
-local function send(s,j,now)
+local function send(s,cfg,j,now)
     local req,b=j.give,j.owners[j.key]
     local slot=req.slot
     local c=Items.cursor()
@@ -308,6 +331,10 @@ local function send(s,j,now)
     if not worn or not old or old.locked or not Items.sameSlot(req.old,old) then
         return finish(s,'Equipment changed. Review the fresh comparison before giving.',true)
     end
+    if j.bags then
+        local reason=BagUpgrades.beforeGive(cfg,j,c,b)
+        if reason then return finish(s,reason,true) end
+    end
     j.already={}
     for n,item in pairs(b.items) do
         if item.id==c.id then
@@ -327,7 +354,7 @@ local function send(s,j,now)
     mq.cmdf('/say ^inventorygive byname %s %d',b.name,slot)
 end
 
-local function received(s,j,now)
+local function received(s,cfg,j,now)
     local b=j.owners[j.key]
     if not eligible(s,j) then return finish(s,b.name..' left or changed. Scan stopped.',true) end
     if j.bad or now>j.deadline then
@@ -336,9 +363,9 @@ local function received(s,j,now)
     if j.nextSlot~=23 or now-j.last<200 then return end
     remember(s,j)
     if j.give then
-        if not j.sent then return send(s,j,now) end
+        if not j.sent then return send(s,cfg,j,now) end
         local item=j.give.item
-        if j.routeRequest then
+        if j.routeRequest or j.bags then
             local slot=j.give.slot
             for n,old in pairs(j.before) do
                 if n~=slot and not Items.sameSlot(old,b.items[n]) and not (old.locked and b.items[n].locked)
@@ -346,8 +373,14 @@ local function received(s,j,now)
                     return finish(s,'Another equipment slot changed.',true)
                 end
             end
-            if (tonumber(T.Cursor.ID()) or 0)>0 or b.items[slot].id~=item.id or b.items[slot].name~=item.name then
-                return finish(s,'Could not verify the intended empty slot and cursor.',true)
+            if b.items[slot].id~=item.id or b.items[slot].name~=item.name
+                    or j.routeRequest and (tonumber(T.Cursor.ID()) or 0)>0 then
+                return finish(s,'Could not verify the intended slot and cursor.',true)
+            end
+            if j.bags then
+                local reason=BagUpgrades.returned(s,j,now)
+                if reason then return finish(s,reason,true) end
+                return
             end
         end
         for slot,v in pairs(b.items) do
@@ -376,9 +409,17 @@ local function advance(s,cfg,now)
     local reason=guard(s,cfg,j)
     if reason then return finish(s,reason,true) end
     if now<j.next then return end
-    if j.phase=='owners' then prepare(s,j,now)
+    if j.phase=='bags' or j.phase=='pickup' then
+        local nextJob,why=BagUpgrades.step(s,cfg,j,now)
+        if why then return finish(s,why,true) end
+        if nextJob==true then return finish(s,'Finished. '..BagUpgrades.progress(j.bags)) end
+        if nextJob then start(s,cfg,nextJob,now) end
+    elseif j.phase=='stow' then
+        local why=BagUpgrades.returned(s,j,now)
+        if why then return finish(s,why,true) end
+    elseif j.phase=='owners' then prepare(s,j,now)
     elseif j.phase=='next' then requestSlots(s,j,now)
-    elseif j.phase=='slots' then received(s,j,now)
+    elseif j.phase=='slots' then received(s,cfg,j,now)
     elseif j.phase=='inspect' then inspect(s,j,now) end
 end
 function M.tick(s,cfg,now)

@@ -1,6 +1,10 @@
-# MQ2Bot 2.2.0
+# MQ2Bot 2.3.0
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.3.0** · [Boss Farm](mq2bot/README.md#set-up-your-route) now saves separate zone and boss checklists. Check the zones to visit and click any zone name to edit its bosses. Turning a zone off keeps the bosses you picked.
+
+**[Bag upgrades](mq2bot/README.md#bag-upgrades)** · Under **Bots → Upgrades**, choose the bags you want to use. **Scan and equip** can transfer real items and replace worn gear on your raid bots. Possible upgrades for your own character stay in your bags for review under **YOU**. No bags are selected by default.
 
 **New in 2.2.0** · Open [Bots → Upgrades](mq2bot/README.md#raid-gear-management) and put an item on your cursor. Your equipped items and stat changes stay at the top of every page, even without a raid scan. Rogue primary comparisons use Backstab damage.
 

@@ -286,7 +286,11 @@ local function tick(s,cfg,now)
     Data.live(s)
     Data.directory(s,cfg)
     if gear then Gear.tick(s,cfg,now) end
-    if s.gearSeen and now-s.gearSeen<400 then Data.compare(s,cfg) end
+    if s.gearSeen and now-s.gearSeen<400 then
+        if s.gear.bagPane then
+            if not gear then s.gear.packs=require('bag_upgrades').packs() end
+        else Data.compare(s,cfg) end
+    end
     if s.raidRequest and not s.raidJob then
         local mode=s.raidRequest
         s.raidRequest=nil
