@@ -3,7 +3,7 @@
 local mq=require('mq')
 local Config=require('config')
 local Recovery=require('recovery')
-local M={version='2.5.0',repo='dandrews2930/MQ2Bot'}
+local M={version='2.5.1',repo='dandrews2930/MQ2Bot'}
 local api='https://api.github.com/repos/'..M.repo
 local raw='https://raw.githubusercontent.com/'..M.repo
 local maxFile=1024*1024
@@ -126,7 +126,8 @@ local function safe(state,cfg)
         and not t.Me.Moving() and not t.Me.Casting() and not state.transfer
         and not state.buffWork and not state.buffRestore and not state.autoMem
         and not state.groupJob and not state.groupAction and (tonumber(t.Cursor.ID()) or 0)==0
-        and not state.keyJob and not state.botAutoJob and not state.botBurn and not state.raidJob and not state.raidRequest
+        and not state.keyJob and not state.botAutoJob and not state.botBurn and not state.botBuffJob
+        and not state.raidJob and not state.raidRequest
         and not t.Window('LootWnd').Open() and not t.Window('ConfirmationDialogBox').Open()
 end
 

@@ -1,6 +1,8 @@
-# MQ2Bot 2.5.0
+# MQ2Bot 2.5.1
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.5.1** · [Bot Auto → Buffs](mq2bot/README.md#maintain-short-buffs) watches your Buff and Song windows for short effects such as Cry Havoc and Thief's Eyes. When one is missing, MQ2Bot targets you or a named bot, sends the order and restores your previous target. Turn it on per character.
 
 **New in 2.5.0** · [Bot Auto](mq2bot/README.md#bot-auto) shows one action per row with a Self or NPC target. Automatic runs once per NPC and skips cooldowns. Burn waits for timed disciplines to finish while other classes continue. [Browse activated AAs](mq2bot/README.md#make-a-spell-discipline-or-aa-button) for another class without typing IDs. Spell, discipline and AA searches default to level 70.
 

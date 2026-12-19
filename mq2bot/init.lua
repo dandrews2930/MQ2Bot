@@ -165,7 +165,7 @@ local function handleCommand(...)
     elseif sub == 'savedcamp' then
         campRequest()
     elseif sub == 'reload' then
-        if State.botAutoJob or State.botBurn then
+        if State.botAutoJob or State.botBurn or State.botBuffJob then
             State.reloadAfterOrders=true
             return
         end
@@ -276,7 +276,7 @@ while not State.terminate do
         break
     end
     Keys.tick(State,cfg)
-    if State.reloadAfterOrders and not State.botAutoJob and not State.botBurn then
+    if State.reloadAfterOrders and not State.botAutoJob and not State.botBurn and not State.botBuffJob then
         State.reloadAfterOrders=nil
         handleCommand('reload')
     end

@@ -188,7 +188,7 @@ local function tick(state, cfg)
     -- Let the bot sequence finish a temporary self-target before combat
     -- or Boss Farm tries to acquire, clear or attack a target.
     local orders=state.botAutoJob or state.botBurn
-    if orders and orders.ownsTarget then return end
+    if state.botBuffJob or (orders and orders.ownsTarget) then return end
     if state.farm then
         Session.tick(state,now)
         local reason=Farm.tick(state,cfg,now)

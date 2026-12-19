@@ -1,4 +1,4 @@
-# MQ2Bot 2.5.0
+# MQ2Bot 2.5.1
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -145,6 +145,19 @@ Open **Party → Bot Auto**. Each action has its own row. Use the checkbox to di
 - **Burn** holds a separate manual list. Select **Trigger Burn**, click **Burn** on the Orders bar or use `/mq2bot burn` in combat. **Require named target** is on by default. A second click on the bar cancels a running Burn.
 
 **Self** temporarily targets your character. **NPC** uses the original enemy. The defaults are Self for Automatic and NPC for Burn, including old rows with no target saved. You can change the target per row. MQ2Bot confirms each target switch and restores the living NPC after Self orders. Changing targets, leaving combat, dying or zoning ends the sequence.
+
+### Maintain short buffs
+
+**Party → Bot Auto → Buffs** has its own **Enable bot buffs** checkbox. It starts off. Once enabled, it works during fights and between pulls, even with hunting idle. Select **Combat only** to restrict upkeep to fights. You can leave **Enable Bot Auto** off if you only want buff upkeep.
+
+1. If Cry Havoc or Thief's Eyes is already in **Automatic**, click **To buffs** on its row. This moves the action out of the once-per-NPC list, keeps its casters and cooldown, and sets the temporary target to **Self**.
+2. Otherwise, use **+ Cry Havoc** for berserkers or **+ Thief's Eyes** for rogues. For any other spell, discipline or AA, go to **Add actions**, choose who should cast under **Send to** and click **Add to Buffs**.
+3. Choose **Self** or a named bot in the row's target dropdown. You can pick a name from your roster or enter the exact name. The class or name beside the ability identifies the bots receiving the order.
+4. If the effect has a different name from the ability, select **Edit** and enter its exact name under **Effect on you**. You can also override the cooldown here.
+
+MQ2Bot checks both of **your** effect windows, including when the temporary target is a bot. An active effect shows **Active in Buff** or **Active in Song**. For a missing effect, MQ2Bot checks the cooldown, confirms the target and checks the effect again before sending the order. It restores the previous target if still valid or clears its temporary selection if you had no target. A new target you select takes priority.
+
+If the named bot is missing, MQ2Bot waits for it. If an order produces no effect on you, attempts are spaced 10, 20, 40 and then 60 seconds apart, subject to the ability cooldown. For group buffs, make sure the caster can reach your group. Upkeep waits during looting, trades, gear checks and raid refill. Disable a single row to keep it saved without requesting that effect.
 
 ### Timing a burn
 

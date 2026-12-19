@@ -42,7 +42,7 @@ local function recipients(s,who,id,w)
             if chosen(name,who.mode=='class' and who.class==i) then who.mode,who.class='class',i end
         end
         I.SeparatorText('One bot')
-        if id~='bar' and I.Selectable('Enter a name...',false) then who.mode,who.name='one','' end
+        if id~='bar' and chosen('Enter a name...',false) then who.mode,who.name='one','' end
         for _,b in ipairs(s.botNames) do
             local text=b.name..'  /  '..(Keys.short[b.class] or '?')
             if chosen(text,who.mode=='one' and who.name==b.name) then who.mode,who.name='one',b.name end
@@ -422,15 +422,17 @@ local function search(s)
     ui.picked,ui.searchPage,ui.note=nil,1,nil
     Keys.search(s,ui.query,ui.filterClass,ui.cap,ui.kind)
 end
-local function timing(s,p)
+local function timing(s,p,buff)
     if not ui.timing or ui.timing.pin~=p then return end
     local t=ui.timing
-    I.TextWrapped('Automatic cooldown %s. Extra waits apply to the same recipients. Set zero for no extra wait.',
-        t.recast and timerText(t.recast) or 'unavailable')
+    I.TextWrapped('Automatic cooldown %s.%s',t.recast and timerText(t.recast) or 'unavailable',
+        buff and '' or ' Extra waits apply to the same recipients. Set zero for no extra wait.')
     if t.disc>0 then I.TextDisabled('Discipline spacing %ds including a 1s buffer',t.disc/1000) end
-    I.SetNextItemWidth(116)
-    local delay,changed=I.InputInt('Wait after (s)',p.waitAfter or 0)
-    if changed then p.waitAfter=math.max(0,math.min(3600,delay)) save(s) end
+    if not buff then
+        I.SetNextItemWidth(116)
+        local delay,changed=I.InputInt('Wait after (s)',p.waitAfter or 0)
+        if changed then p.waitAfter=math.max(0,math.min(3600,delay)) save(s) end
+    end
     I.SetNextItemWidth(116)
     local cd,edited=I.InputInt('Cooldown (s)',p.cooldown or math.ceil((t.recast or 0)/1000))
     I.SameLine()
@@ -442,12 +444,45 @@ local function timing(s,p)
     end
 end
 
-local function actionList(s,list,burn)
+local function buffTarget(s,p)
+    local name=p.targetName or ''
+    I.SetNextItemWidth(148)
+    if I.BeginCombo('##buff_target',p.target=='bot' and (name~='' and name or 'Bot name...') or 'Self') then
+        if chosen('Self',p.target=='self') then p.target='self' save(s) end
+        if chosen('Enter bot name...',false) then
+            p.target,p.targetName='bot',''
+            ui.editBuff,ui.timing=p,{pin=p,recast=Keys.recast(p),disc=Keys.discDuration(p)}
+            save(s)
+        end
+        for _,b in ipairs(s.botNames) do
+            if chosen(b.name..'  /  '..(Keys.short[b.class] or '?'),p.target=='bot' and name==b.name) then
+                p.target,p.targetName='bot',b.name
+                save(s)
+            end
+        end
+        I.EndCombo()
+    end
+end
+
+local function buffEditor(s,p)
+    if ui.editBuff~=p then return end
+    I.SetNextItemWidth(210)
+    local effect,edited=I.InputTextWithHint('Effect on you',p.name,p.effect or p.name)
+    if edited then p.effect=effect save(s) end
+    if p.target=='bot' then
+        I.SetNextItemWidth(175)
+        local name,changed=I.InputTextWithHint('Bot to target','Exact bot name',p.targetName or '')
+        if changed then p.targetName=name save(s) end
+    end
+    timing(s,p,true)
+end
+
+local function actionList(s,cfg,list,burn,buff)
     if #list==0 then I.TextWrapped('Use Add actions to pick a spell, discipline or AA.') return end
-    local move,to,remove
+    local move,to,remove,convert
     local now=mq.gettime()
     for i,p in ipairs(list) do
-        I.PushID((burn and 'burn' or 'auto')..i)
+        I.PushID((buff and 'buff' or burn and 'burn' or 'auto')..i)
         local enabled,changed=I.Checkbox('##active',p.enabled~=false)
         if changed then p.enabled=enabled save(s) end
         I.SameLine()
@@ -457,53 +492,115 @@ local function actionList(s,list,burn)
         I.SameLine()
         if I.SmallButton('Remove') then remove=i end
         I.SameLine()
-        local dest=p.target or (burn and 'npc' or 'self')
-        I.SetNextItemWidth(76)
-        if I.BeginCombo('##target',dest=='self' and 'Self' or 'NPC') then
-            if chosen('Self',dest=='self') then p.target='self' save(s) end
-            if chosen('NPC',dest=='npc') then p.target='npc' save(s) end
-            I.EndCombo()
+        if buff then
+            buffTarget(s,p)
+        else
+            local dest=p.target or (burn and 'npc' or 'self')
+            I.SetNextItemWidth(76)
+            if I.BeginCombo('##target',dest=='self' and 'Self' or 'NPC') then
+                if chosen('Self',dest=='self') then p.target='self' save(s) end
+                if chosen('NPC',dest=='npc') then p.target='npc' save(s) end
+                I.EndCombo()
+            end
         end
         I.SameLine()
         local left=Keys.cooldown(s,p,now)
-        if I.SmallButton((left and timerText(left) or 'Timing')..'###timing') then
-            if ui.timing and ui.timing.pin==p then ui.timing=nil
-            else ui.timing={pin=p,recast=Keys.recast(p),disc=Keys.discDuration(p)} end
+        if I.SmallButton((buff and 'Edit' or left and timerText(left) or 'Timing')..'###timing') then
+            if ui.timing and ui.timing.pin==p then ui.timing,ui.editBuff=nil,nil
+            else
+                ui.timing={pin=p,recast=Keys.recast(p),disc=Keys.discDuration(p)}
+                ui.editBuff=buff and p or nil
+            end
+        end
+        if not burn and not buff then
+            I.SameLine()
+            if I.SmallButton('To buffs') then convert=p end
         end
         I.SameLine()
         local _,scope=Keys.recipient(p.who)
         local delay=(p.waitAfter or 0)>0 and ('   /   Wait %ds'):format(p.waitAfter) or ''
-        I.TextWrapped('%s   /   %s   /   %s%s',scope or '?',p.aa and 'AA' or p.disc and 'Disc' or 'Spell',p.label or p.name,delay)
-        timing(s,p)
+        if buff then
+            I.TextWrapped('%s   /   %s',scope or '?',p.label or p.name)
+            local row=s.botBuffRows[p]
+            local status=p.enabled==false and 'Disabled' or not cfg.botKeys.buffs.enabled and 'Off'
+                or row and row.status or 'Waiting'
+            if status=='Cooldown' and left then status=status..' '..timerText(left) end
+            I.TextWrapped('%s   /   %s',status,p.effect or p.name)
+            buffEditor(s,p)
+            I.Separator()
+        else
+            I.TextWrapped('%s   /   %s   /   %s%s',scope or '?',p.aa and 'AA' or p.disc and 'Disc' or 'Spell',p.label or p.name,delay)
+            timing(s,p)
+        end
         I.PopID()
     end
-    if remove then
-        ui.timing=nil
+    if convert then
+        if s.botAutoJob then ui.buffNote='Finish the current Automatic actions first.'
+        else
+            local ok,msg=Keys.buffPin(cfg.botKeys,convert,convert.who,convert.label,convert)
+            ui.buffNote=msg
+            if ok then ui.autoPage,ui.timing='Buffs',nil save(s) end
+        end
+    elseif remove then
+        ui.timing,ui.editBuff,ui.buffNote=nil,nil,nil
         table.remove(list,remove)
         save(s)
     elseif move and list[to] then list[move],list[to]=list[to],list[move] save(s) end
 end
 
+local function buffPage(s,cfg,buffs)
+    s.raidSeen=mq.gettime()
+    local on,changed=I.Checkbox('Enable bot buffs',buffs.enabled)
+    if changed then buffs.enabled=on s.botBuffAt=0 save(s) end
+    I.SameLine()
+    local combat,edited=I.Checkbox('Combat only',buffs.combatOnly)
+    if edited then buffs.combatOnly=combat save(s) end
+    I.SameLine()
+    I.TextDisabled('%s',s.botBuffStatus or 'Off')
+    I.TextWrapped('Checks your Buff and Song windows even when hunting is idle. Choose Self or a bot to target. Your previous target is restored after the order.')
+    local function shortcut(name,class)
+        if I.SmallButton('+ '..name) then
+            local ok,msg=Keys.quickBuff(cfg.botKeys,name,class)
+            ui.buffNote=msg
+            if ok then save(s) end
+        end
+    end
+    shortcut('Cry Havoc',16)
+    I.SameLine()
+    shortcut("Thief's Eyes",9)
+    I.SameLine()
+    if I.SmallButton('Browse abilities') then ui.autoPage='Add' end
+    if ui.buffNote then I.TextWrapped('%s',ui.buffNote) end
+    I.SeparatorText('Maintained buffs')
+    I.TextWrapped('The dropdown sets the target. The class or bot beside the ability casts it. Use Edit if the effect has a different name.')
+    actionList(s,cfg,buffs.pins,false,true)
+end
+
 local function autoPage(s,cfg)
     local auto,burn=cfg.botKeys.auto,cfg.botKeys.burn
-    local on,changed=I.Checkbox('Enable Bot Auto',auto.enabled)
-    if changed then auto.enabled=on save(s) end
-    I.SameLine()
-    if I.SmallButton('Save Bot Auto') then save(s) end
-    I.SameLine()
-    if s.botAutoJob then
-        if I.SmallButton('Cancel actions') then Keys.cancelAuto(s) end
-    elseif I.SmallButton('Quick Burn') then Keys.triggerQuickBurn(s,cfg) end
-    I.TextWrapped('%s',s.botAutoStatus or 'Off')
+    local buffs=cfg.botKeys.buffs
     local page=ui.autoPage or 'Auto'
     if I.RadioButton(('Automatic (%d)###autoList'):format(#auto.pins),page=='Auto') then page='Auto' end
     I.SameLine()
     if I.RadioButton(('Burn (%d)###burnList'):format(#burn.pins),page=='Burn') then page='Burn' end
     I.SameLine()
+    if I.RadioButton(('Buffs (%d)###buffList'):format(#buffs.pins),page=='Buffs') then page='Buffs' end
+    I.SameLine()
     if I.RadioButton('Add actions',page=='Add') then page='Add' end
-    ui.autoPage=page
-    if page=='Add' then return true end
+    ui.autoPage,s.botActionPage=page,page
+    if page=='Add' then s.raidSeen=mq.gettime() return true end
+    if page=='Buffs' then buffPage(s,cfg,buffs) return end
     if page=='Auto' then
+        local on,changed=I.Checkbox('Enable Bot Auto',auto.enabled)
+        if changed then auto.enabled=on save(s) end
+        I.SameLine()
+        if I.SmallButton('Save Bot Auto') then save(s) end
+        I.SameLine()
+        if s.botAutoJob then
+            if I.SmallButton('Cancel actions') then Keys.cancelAuto(s) end
+        elseif I.SmallButton('Quick Burn') then Keys.triggerQuickBurn(s,cfg) end
+        I.TextWrapped('%s',s.botAutoStatus or 'Off')
+        if ui.buffNote then I.TextWrapped('%s',ui.buffNote) end
         I.TextWrapped('Once per NPC in combat, even when hunting is stopped. Quick Burn checks the list again. Both skip actions on cooldown.')
     else
         local named,edited=I.Checkbox('Require named target',burn.requireNamed~=false)
@@ -517,7 +614,7 @@ local function autoPage(s,cfg)
     end
     I.TextWrapped('Self targets your character. NPC uses the original enemy. Click Timing or the countdown to change cooldowns and waits.')
     I.Separator()
-    actionList(s,page=='Auto' and auto.pins or burn.pins,page=='Burn')
+    actionList(s,cfg,page=='Auto' and auto.pins or burn.pins,page=='Burn')
 end
 
 local function spellPage(s,cfg,autoMode)
@@ -625,13 +722,13 @@ local function spellPage(s,cfg,autoMode)
             if chosen('NPC',choice=='NPC') then ui.newTarget='NPC' end
             I.EndCombo()
         end
-        I.TextDisabled('Defaults to Self for Automatic and NPC for Burn.')
+        I.TextWrapped('Defaults to Self for Automatic and NPC for Burn. Buffs start on Self. Choose a different target in Buffs.')
     end
     I.SetNextItemWidth(224)
     ui.label=I.InputTextWithHint('##button_label',e.name,ui.label)
     I.SameLine()
     if autoMode and I.Button('Add to Bot Auto') then
-        local ok,msg=Keys.autoPin(cfg.botKeys.auto,e,ui.cast,ui.label)
+        local ok,msg=Keys.autoPin(cfg.botKeys.auto,e,ui.cast,ui.label,cfg.botKeys.buffs)
         ui.note=msg
         if ok then
             local list=cfg.botKeys.auto.pins
@@ -655,7 +752,13 @@ local function spellPage(s,cfg,autoMode)
             end
         end
     end
-    if not autoMode then I.SameLine() end
+    if autoMode then
+        if I.Button('Add to Buffs') then
+            local ok,msg=Keys.buffPin(cfg.botKeys,e,ui.cast,ui.label)
+            ui.note,ui.buffNote=msg,msg
+            if ok then save(s) end
+        end
+    else I.SameLine() end
     if not autoMode and I.Button('Add to sequence') then
         local h=sequenceDraft()
         local ok,msg=Keys.addStep(h,e,ui.cast)

@@ -255,6 +255,7 @@ local function assign(s,j,now)
     finish(s,('Applied %d moves. %d blocked by full groups.'):format(j.changed,blocked))
 end
 local function tick(s,cfg,now)
+    if s.botBuffJob then return end
     if s.raidZone~=s.zoneKey then
         s.raidJob,s.raidRequest,s.raidZone,s.afterRaid=nil,nil,s.zoneKey,nil
         s.nextRaid,s.nextRefill=0,now+3000

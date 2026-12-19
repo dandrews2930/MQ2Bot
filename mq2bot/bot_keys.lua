@@ -5,6 +5,7 @@ local T=mq.TLO
 local Config=require('config')
 local AA=require('bot_aa')
 local Auto=require('bot_auto')
+local Buffs=require('bot_buffs')
 local M={}
 M.classes={'Warrior','Cleric','Paladin','Ranger','Shadow Knight','Druid','Monk','Bard',
     'Rogue','Shaman','Necromancer','Wizard','Magician','Enchanter','Beastlord','Berserker'}
@@ -102,7 +103,10 @@ function M.pin(keys,entry,who,label)
     keys.open=true
     return true,'Added '..p.label..' to button '..#keys.pins..'.'
 end
-function M.autoPin(auto,entry,who,label)
+local function matches(p,entry,selector)
+    return p.id==entry.id and (p.aa==true)==(entry.aa==true) and M.recipient(p.who)==selector
+end
+function M.autoPin(auto,entry,who,label,buffs)
     local selector=M.recipient(who)
     if not selector or not entry or not entry.name or not entry.id then return nil,'Choose an ability and recipient.' end
     if type(entry.id)~='number' or entry.id<1 or entry.id%1~=0 or not validActionName(entry.name) then
@@ -110,8 +114,13 @@ function M.autoPin(auto,entry,who,label)
     end
     auto.pins=auto.pins or {}
     for _,p in ipairs(auto.pins) do
-        if p.id==entry.id and (p.aa==true)==(entry.aa==true) and M.recipient(p.who)==selector then
+        if matches(p,entry,selector) then
             return nil,'That action is already in Bot Auto.'
+        end
+    end
+    if buffs then
+        for _,p in ipairs(buffs.pins) do
+            if matches(p,entry,selector) then return nil,'Already in Buffs for those bots.' end
         end
     end
     if #auto.pins>=50 then return nil,'Bot Auto supports up to 50 actions.' end
@@ -122,6 +131,32 @@ function M.autoPin(auto,entry,who,label)
         who={mode=who.mode,class=who.class,name=who.name},disc=entry.disc,aa=aa,
         target='self'}
     return true,'Added '..entry.name..' to Bot Auto.'
+end
+function M.buffPin(keys,entry,who,label,move)
+    local list=keys.buffs
+    if not entry or not M.recipient(who) then return nil,'Pick an ability and a caster first.' end
+    for _,p in ipairs(list.pins) do
+        if matches(p,entry,M.recipient(who)) then return nil,'Already in Buffs for those bots.' end
+    end
+    for i,p in ipairs(keys.auto.pins) do
+        if matches(p,entry,M.recipient(who)) then
+            if move~=p then return nil,'Already in Automatic. Use To buffs on that row.' end
+            if #list.pins>=50 then return nil,'Remove a buff first.' end
+            table.remove(keys.auto.pins,i)
+            p.target,p.effect='self',p.name
+            list.pins[#list.pins+1]=p
+            return true,'Moved '..p.name..' to Buffs.'
+        end
+    end
+    local ok,msg=M.autoPin(list,entry,who,label)
+    if not ok then return nil,msg end
+    list.pins[#list.pins].effect=entry.name
+    return true,'Added '..entry.name..' to Buffs.'
+end
+function M.quickBuff(keys,name,class)
+    local _,title,id=spell(name)
+    if title~=name then return nil,'Cannot find '..name..' in your spell data. Try Add actions.' end
+    return M.buffPin(keys,{id=id,name=name,disc=true},{mode='class',class=class})
 end
 function M.burnPin(burn,entry,who,label)
     local selector=M.recipient(who)
@@ -189,7 +224,7 @@ function M.record(state,cfg,cmd,now,source)
         startTimer(state,source,id,now)
         if source.disc then Auto.record(state,source,id,now) effect=true end
     end
-    for _,list in ipairs({keys,keys.auto,keys.burn}) do
+    for _,list in ipairs({keys,keys.auto,keys.burn,keys.buffs}) do
         for _,p in ipairs(list.pins) do
             if p~=source and not p.kind and stepLine(p,false)==cmd then
                 startTimer(state,p,p.id,now)
@@ -319,6 +354,7 @@ local function selfTarget()
     return id>0 and id==tonumber(T.Me.ID())
 end
 function M.request(state,cfg,action,who)
+    if state.botBuffJob then notice(state,'Restoring your target after a bot buff.') return false end
     local j=state.botAutoJob or state.botBurn
     if j and j.ownsTarget then notice(state,'Wait for the NPC to be retargeted.') return false end
     if state.keyJob then notice(state,'Finish the previous command first.') return false end
@@ -440,6 +476,7 @@ function M.reset(state)
     state.botAutoJob,state.botAutoSeen,state.botAutoSeenZone=nil,nil,nil
     state.botAutoStatus,state.activeDiscs='Off',{}
     state.botBurn,state.botBurnStatus=nil,'Off'
+    Buffs.reset(state)
 end
 local function addResult(q,key)
     local s,name,id=spell(key)
@@ -540,10 +577,19 @@ end
 function M.tick(state,cfg)
     local ok,err=pcall(send,state,cfg,mq.gettime())
     if not ok then state.keyJob=nil notice(state,'Command unavailable. '..tostring(err)) end
+    if state.botBuffJob then
+        Buffs.tick(state,cfg,mq.gettime(),M)
+        return
+    end
     local autoOK,autoErr=pcall(Auto.tick,state,cfg,mq.gettime(),M)
     if not autoOK then
         Auto.cancel(state)
         state.botAutoStatus='Stopped. '..tostring(autoErr)
+    else
+        local j=state.botAutoJob or state.botBurn
+        if not j or (j.waiting and not j.ownsTarget and not j.cancel) then
+            Buffs.tick(state,cfg,mq.gettime(),M)
+        end
     end
     if state.botSearch and not state.botSearch.done then
         local success,why=pcall(scan,state)

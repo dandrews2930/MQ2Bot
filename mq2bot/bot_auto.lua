@@ -100,7 +100,7 @@ local function begin(s,cfg,mode)
         return false,msg
     end
     if not list or not list.pins or #list.pins==0 then return reject('Add actions to '..mode..' first.') end
-    if s.botBurn or s.botAutoJob then return reject('A bot sequence is already running.') end
+    if s.botBurn or s.botAutoJob or s.botBuffJob then return reject('A bot sequence is already running.') end
     if not inGame() or not cfg.profile or cfg.profile~=Config.identity() then return reject('Wait for your character.') end
     if s.paused or busy(s) then return reject('Paused or busy with another order.') end
     if not fighting() then return reject('Waiting for combat') end
@@ -135,6 +135,7 @@ function M.cancelBurn(s,msg)
     return true
 end
 function M.cancel(s)
+    if s.botBuffJob then s.botBuffJob.cancel=true end
     local j=s.botBurn or s.botAutoJob
     if j then j.cancel='Sequence stopped.' end
 end
@@ -148,6 +149,7 @@ end
 -- Find the first ready action in saved order. A blocked rogue action holds
 -- subsequent rogue steps, while other classes can start their own burns.
 local function nextAction(s,j,keys,now)
+    j.waiting=false
     local i,blocked,soon,waiting=1,{}
     while i<=#j.pins do
         local p=j.pins[i]
@@ -168,6 +170,7 @@ local function nextAction(s,j,keys,now)
         end
     end
     if soon then
+        j.waiting=true
         status(s,j,('Waiting %ds for %s'):format(math.ceil((soon-now)/1000),waiting))
         j.nextAt=math.min(soon,now+250)
     end

@@ -53,7 +53,8 @@ function M.defaults()
         farm = {enabled=false,hub='nexus',porter='Nexus Wayfarer',gate="Deletar's Guiding Sigil",zones={},
             give=false,noDrop=false,repeatRoute=false,delay=300,recheckMinutes=15},
         groups = { saved = {}, selected = '', maintain = false },
-        botKeys = {open=false,pins={},auto={enabled=false,pins={}},burn={pins={},requireNamed=true},auras={
+        botKeys = {open=false,pins={},auto={enabled=false,pins={}},burn={pins={},requireNamed=true},
+            buffs={enabled=false,combatOnly=false,pins={}},auras={
             {id=8468,name="Champion's Aura"},{id=8477,name='Bloodlust Aura'},
         }},
         raid = {slots={},saved={},selected='',owned={},maintain=false,fillDelay=150,gearBags={}},
