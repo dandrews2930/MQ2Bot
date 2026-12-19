@@ -85,6 +85,12 @@ local function extract(line)
 end
 
 function M.events(s)
+    mq.event('MQ2BotGearLore','You already have #1#, the trade has been cancelled!',function(_,name)
+        local j=s.gear.job
+        if not j or not j.bags or not j.sent or not j.before or not j.give then return end
+        local old=j.before[j.give.slot]
+        if old and old.id and old.name==name then j.loreCancelled=true end
+    end)
     mq.event('MQ2BotGearOwner','Bot #*# is a Level #*# owned by #*#',function(line)
         local j=s.gear.job
         if not j or j.phase~='owners' then return end
@@ -128,8 +134,8 @@ local function guard(s,cfg,j)
             or T.Window('TradeWnd').Open() or T.Window('GiveWnd').Open() then return 'Close loot, trade and confirmation windows.' end
     if j and j.give then
         if not j.sent and not Items.sameCursor(j.give.item,Items.cursor()) then return 'Cursor item changed.' end
-    -- During pickup the bag job verifies the cursor and vacated slot together.
-    elseif not (j and j.phase=='pickup') and (tonumber(T.Cursor.ID()) or 0)>0 then
+    -- The bag job verifies the cursor and source together in both directions.
+    elseif not (j and (j.phase=='pickup' or j.phase=='restore')) and (tonumber(T.Cursor.ID()) or 0)>0 then
         return 'Clear the cursor before scanning.'
     end
 end
@@ -350,6 +356,7 @@ local function send(s,cfg,j,now)
     if j.bags then
         local reason=BagUpgrades.beforeGive(cfg,j,c,b)
         if reason then return finish(s,reason,true) end
+        if BagUpgrades.blockedReturn(j.bags,old) then return BagUpgrades.skipLore(s,j,now) end
     end
     j.already={}
     for n,item in pairs(b.items) do
@@ -389,6 +396,9 @@ local function received(s,cfg,j,now)
                     return finish(s,'Another equipment slot changed.',true)
                 end
             end
+            if j.bags and j.loreCancelled and Items.sameSlot(j.before[slot],b.items[slot]) then
+                return BagUpgrades.skipLore(s,j,now)
+            end
             if b.items[slot].id~=item.id or b.items[slot].name~=item.name
                     or j.routeRequest and (tonumber(T.Cursor.ID()) or 0)>0 then
                 return finish(s,'Could not verify the intended slot and cursor.',true)
@@ -425,7 +435,7 @@ local function advance(s,cfg,now)
     local reason=guard(s,cfg,j)
     if reason then return finish(s,reason,true) end
     if now<j.next then return end
-    if j.phase=='bags' or j.phase=='pickup' then
+    if j.phase=='bags' or j.phase=='pickup' or j.phase=='restore' then
         local nextJob,why=BagUpgrades.step(s,cfg,j,now)
         if why then return finish(s,why,true) end
         if nextJob==true then return finish(s,'Finished. '..BagUpgrades.progress(j.bags)) end

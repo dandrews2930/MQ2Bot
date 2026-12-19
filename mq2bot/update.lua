@@ -3,7 +3,7 @@
 local mq=require('mq')
 local Config=require('config')
 local Recovery=require('recovery')
-local M={version='2.3.3',repo='dandrews2930/MQ2Bot'}
+local M={version='2.3.4',repo='dandrews2930/MQ2Bot'}
 local api='https://api.github.com/repos/'..M.repo
 local raw='https://raw.githubusercontent.com/'..M.repo
 local maxFile=1024*1024

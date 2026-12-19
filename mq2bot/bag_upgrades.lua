@@ -78,7 +78,7 @@ function M.begin(s,cfg,j,req)
                 or r.rows[req.index]~=req.entry or not req.entry.review or not req.entry.bot then
             return 'Review expired. Scan bags again.'
         end
-        j.bags={queue={req.entry},index=1,report=r,review=true}
+        j.bags={queue={req.entry},index=1,report=r,scanned=r.scanned,review=true}
         j.phase='bags'
         return
     end
@@ -90,7 +90,7 @@ function M.begin(s,cfg,j,req)
         return 'No saved scans for raid bots here. Use Back to upgrades, then Scan raid.'
     end
     local queue=snapshot(cfg)
-    local r={rows={},zone=s.zoneKey,profile=cfg.profile,given=0,total=#queue}
+    local r={rows={},zone=s.zoneKey,profile=cfg.profile,given=0,total=#queue,scanned=scanned,blockedReturns={}}
     s.gear.bagReport=r
     if #queue==0 then return 'No single wearable items in the allowed bags. Check your bag selections.' end
     j.bags={queue=queue,index=1,report=r,scanned=scanned}
@@ -122,16 +122,40 @@ local function upgrade(c,b,n,group)
     if row.score and row.score>0 then return row end
 end
 
-local function choose(s,batch,item)
+-- A replacement gives the old item back to the player. Check by ID across
+-- all possessions, including bags that are not sources of upgrades.
+local function ownsLore(find,id)
+    if not find then return false end
+    local item=find(id)
+    return item and tonumber(item.ID())==id and item.Lore()==true
+end
+function M.blockedReturn(batch,old,cache)
+    if not old.id then return false end
+    if batch.report.blockedReturns[old.id] then return true end
+    if cache and cache[old.id]~=nil then return cache[old.id] end
+    local blocked=ownsLore(T.FindItem,old.id) or ownsLore(T.FindItemBank,old.id) or false
+    if cache then cache[old.id]=blocked end
+    return blocked
+end
+
+local function choose(s,batch,e)
+    -- A previous exchange can have just returned a lore item. Cache the
+    -- inventory lookups for this comparison only.
+    local item,cache=e.item,{}
     local best
     for key,spawn in pairs(batch.scanned) do
         local live,b=s.liveBots.raid[key],s.gear.bots[key]
-        if live and live.here and live.id==spawn and b and (not live.class or live.class==b.class) then
+        if not (e.skipped and e.skipped[key]) and live and live.here and live.id==spawn
+                and b and (not live.class or live.class==b.class) then
             for _,slot in ipairs(item.slots) do
                 local row=upgrade(item,b,slot,live.group)
                 if row and (not best or Items.better(row,best)) then
-                    row.spawn=spawn
-                    best=row
+                    if M.blockedReturn(batch,row.old,cache) then
+                        e.loreReturn=row.old.name
+                    else
+                        row.spawn=spawn
+                        best=row
+                    end
                 end
             end
         end
@@ -159,6 +183,28 @@ local function nextEntry(j,note,now)
     j.phase,j.give,j.sent,j.before,j.next='bags',nil,nil,nil,now+100
 end
 
+-- Called before sending, or after the server cancels the exchange and a
+-- complete inventory reply confirms that the bot still wears the old item.
+function M.skipLore(s,j,now)
+    local batch=j.bags
+    local e=batch.queue[batch.index]
+    local old=e.bot.old
+    e.skipped=e.skipped or {}
+    e.skipped[j.key]=true
+    batch.report.blockedReturns[old.id]=true
+    e.loreReturn,e.status=old.name,'Checking original bag slot'
+    s.gear.note='Skipping '..e.bot.name..'. You already have '..old.name..'.'
+    s.addLog('info',s.gear.note)
+    j.phase,j.next,j.restoreUntil,j.restoring='restore',now,now+3000,nil
+    j.give,j.sent,j.before,j.loreCancelled=nil,nil,nil,nil
+end
+
+local function reviewAgain(s,j,e,now)
+    e.bot=choose(s,j.bags,e)
+    e.review=e.bot~=nil
+    nextEntry(j,e.review and 'Held for review' or 'Kept for you',now)
+end
+
 -- A review click approves one exact recommendation. No retargeting it to a
 -- different bot if the old equipment, raid, bag or spawn has changed.
 function M.step(s,cfg,j,now)
@@ -170,7 +216,7 @@ function M.step(s,cfg,j,now)
         if not batch.review then
             for _,held in ipairs(batch.report.rows) do
                 if held.review then
-                    held.bot=choose(s,batch,held.item)
+                    held.bot=choose(s,batch,held)
                     if not held.bot then held.review,held.status=false,'Kept for you' end
                 end
             end
@@ -179,6 +225,33 @@ function M.step(s,cfg,j,now)
     end
     local unit=source(cfg,e)
     if not unit then return nil,'Bag selection changed. Check your inventory.' end
+    if j.phase=='restore' then
+        -- Some servers leave the upgrade on the cursor, others put it
+        -- back. A new recipient still goes through all live give checks.
+        if now>=j.restoreUntil then return nil,'Could not confirm the returned upgrade. Check bags and cursor.' end
+        if (tonumber(T.Cursor.ID()) or 0)>0 then
+            if j.restoring then return end
+            if not Items.sameCursor(e.item,Items.cursor()) or (tonumber(unit.ID()) or 0)~=0 then
+                return nil,'Unexpected cursor or occupied bag slot after lore cancellation.'
+            end
+            if not batch.review and not personal(e.item,T.Cursor) then
+                e.bot=choose(s,batch,e)
+                if e.bot and ready(s,e) then
+                    e.status='Checking next bot'
+                    j.phase,j.pickupUntil='pickup',now+3000
+                    return
+                end
+            end
+            -- No automatic recipient. Put the item back in its original
+            -- slot and verify the result before touching the next drop.
+            j.restoring=true
+            mq.cmdf('/nomodkey /itemnotify in pack%d %d leftmouseup',e.pack.index,e.slot)
+            return
+        end
+        if not Items.sameCursor(e.item,Items.read(unit)) then return end
+        if batch.review then return reviewAgain(s,j,e,now) end
+        j.phase='bags'
+    end
     if j.phase=='pickup' then
         local cursor=Items.cursor()
         if not cursor and now<j.pickupUntil then return end
@@ -200,15 +273,18 @@ function M.step(s,cfg,j,now)
         end
         e.item=c
         e.player=personal(c,unit)
-        e.bot=choose(s,batch,c)
+        e.bot=choose(s,batch,e)
         local result=batch.report.rows
-        result[#result+1]=e
+        if result[#result]~=e then result[#result+1]=e end
         if e.player then
             e.review=e.bot~=nil
             nextEntry(j,e.bot and 'Held for review' or 'Kept for you',now)
             return
         end
-        if not e.bot then nextEntry(j,'No verified upgrade',now) return end
+        if not e.bot then nextEntry(j,e.loreReturn and 'Kept in bag' or 'No verified upgrade',now) return end
+    elseif M.blockedReturn(batch,e.bot.old) then
+        e.loreReturn=e.bot.old.name
+        return reviewAgain(s,j,e,now)
     end
     if not ready(s,e) then return nil,'Recommendation changed. Scan bags again.' end
     if not e.bot.old.empty and (tonumber(T.Me.FreeInventory()) or 0)<1 then

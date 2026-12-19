@@ -1,6 +1,8 @@
-# MQ2Bot 2.3.3
+# MQ2Bot 2.3.4
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.3.4** · [Scan and equip](mq2bot/README.md#bag-upgrades) skips bots whose old gear would return a lore item you already own. If the server cancels a trade for that reason, MQ2Bot verifies the cancellation and tries the next eligible bot. If no bot qualifies, the upgrade stays in your bags.
 
 **New in 2.3.3** · [Boss Farm](mq2bot/README.md#travel-and-combat) handles packs of adds without pausing when a target dies or switches. It clears eligible attackers, then returns to the original boss corpse and resumes looting.
 

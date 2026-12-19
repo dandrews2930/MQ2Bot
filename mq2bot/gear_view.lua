@@ -229,6 +229,7 @@ local function bagResults(s,cfg,g)
                 I.TextWrapped('%s%s   /   Pack %d, slot %d   /   %s',review and 'YOU   ' or '',
                     e.item.name,e.pack.index,e.slot,e.status or 'Checking')
                 if review then I.TextWrapped('Your gear   /   %s',e.player) end
+                if e.loreReturn then I.TextDisabled('Skipped lore return  /  %s',e.loreReturn) end
                 local b=e.bot
                 if b then
                     I.TextDisabled('%s   /   %s   /   %+d vs %s',b.name,b.slot,b.score,b.current or '?')

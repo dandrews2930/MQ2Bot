@@ -1,4 +1,4 @@
-# MQ2Bot 2.3.3
+# MQ2Bot 2.3.4
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -321,6 +321,10 @@ If present, the EmuBot server database in MacroQuest resources and the JSON layo
 2. Check only packs containing gear you are willing to give to your bots. No bags are allowed by default. Choices save by pack number, bag name and item ID for this character. An identical bag in the same position shares that permission. Use **Clear bag selections** to forget all permissions.
 3. Click **Scan and equip**. MQ2Bot compares single wearable items from the checked bags with saved MQ2Bot scans for your raid bots currently in the zone. Unscanned bots are skipped. Only a chosen recipient gets live equipment checks before and after a give. A piercing weapon may open an item window for Backstab verification. The score estimates base stats and does not account for focus effects, procs or augments. Keep special gear in an unchecked pack.
 4. Review the results. **YOU** marks items with a possible player upgrade or uncertain worn stats. They stay in your bags. To send one to the suggested bot, click its named **Give** button. **Choose bags** returns to the checklist. Each run needs a new click.
+
+**Lore returns.** If you already own Swiftwind, for example, the scan skips replacements that would return another Swiftwind. This check includes worn items, unchecked bags and bank items visible to MacroQuest. The results show the blocked lore item. An ordinary duplicate can still be returned.
+
+If the server cancels a trade because you already own the item the bot would return, MQ2Bot confirms the bot's equipment stayed unchanged and locates the original upgrade. It checks the next eligible bot for the same upgrade. If no bot qualifies, it keeps the upgrade in the original bag slot and continues the batch. For a **YOU** item, a different recipient requires a new click.
 
 Leave your inventory and cursor alone during a batch. MQ2Bot rechecks the bag, cursor, owner, bot and worn slot before each exchange. After verifying the requested slot it uses `/autoinv` only for a matching returned item. Returned gear is excluded from the current run. **Stop bag upgrades** cancels further work. A give already sent cannot be undone. If a check fails, inspect your bags, bot and cursor before trying again.
 
