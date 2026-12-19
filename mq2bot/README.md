@@ -1,4 +1,4 @@
-# MQ2Bot 2.4.4
+# MQ2Bot 2.4.5
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -135,6 +135,12 @@ Your manual list stays separate. **Append enabled actions to manual list** copie
 For example, put a debuff first with **Once per target**, then a damage spell with **Mana min** set to 35, then a named-only AA. To make the AA fire first on named mobs, move it to the top and choose **Priority**.
 
 Rotation spells support offensive, beneficial self and group casts. The rotation keeps the NPC targeted. Use **Buffs** for self-targeting single buffs between fights. An area spell can hit nearby unselected mobs. The editor checks gem identity, readiness, resources and offensive spell range and line of sight. **Last check** shows why an action was skipped. Timers and single-use limits start when a command is requested, even if it fizzles or the server rejects it. Emergency actions take precedence. With verbose logging on, the dashboard records each requested action.
+
+## Bot Auto
+
+Open **Bot Auto** under **Party** to build an independent list of spells, disciplines and activated AAs for your EQEmu bots. Choose a recipient class, one bot or all spawned bots for each action, then enable **Bot Auto** and click **Save Bot Auto**. It watches your character's combat state while MQ2Bot is loaded and sends one ready bot cast at a time when you have a living NPC targeted. It works with the main controller stopped and does not start combat, acquire targets or make your character attack.
+
+Spell and discipline cooldowns use the client recast estimate. AA cooldowns default to 60 seconds because the player client cannot confirm another bot's AA cooldown; edit that value to match your server. The EQEmu `^cast` command does not provide an acceptance result, so timers are send-time estimates. If the AA picker does not contain a bot class's ability, use **Add an AA by ID** with that AA's EQEmu ID.
 
 ## Boss Farm
 
@@ -296,7 +302,7 @@ Manual buttons send a command when clicked, even if the controller is idle or au
 
 You can store 18 buttons. The compact bar shows six per page. **Orders** lets you reorder or remove buttons. An EQ social can run `/mq2bot key 1` to activate the first saved button. Changing the order also changes button numbers.
 
-The spell picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. AA browsing scans MacroQuest's full [AltAbility catalog](https://docs.macroquest.org/reference/top-level-objects/tlo-altability/) in small time slices, so it includes other classes' AAs without freezing the interface. It lists activated entries and filters them by name when you type. AA buttons and sequence steps send `^cast aa <ID> <recipient>`; spells and disciplines use `^cast spellid <ID> <recipient>`. EQEmu can disable commanded AA casts with its `AllowCastAAs` rule. When enabled, the server checks each bot's AA rank, cooldown and ability to cast. The command status reports a request, not a successful cast.
+The spell picker reads the local `spells_us.txt` in batches and checks matches against the client's spell data. AA search lists the current character's activated AAs; it does not provide a complete catalog for other bot classes. Use **Add an AA by ID** under **Bot Auto** for a cross-class AA. AA buttons and sequence steps send `^cast aa <ID> <recipient>`; spells and disciplines use `^cast spellid <ID> <recipient>`. EQEmu can disable commanded AA casts with its `AllowCastAAs` rule. When enabled, the server checks each bot's AA rank, cooldown and ability to cast. The command status reports a request, not a successful cast.
 
 ### Hotkey cooldowns
 

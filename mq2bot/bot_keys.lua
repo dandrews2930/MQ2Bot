@@ -96,6 +96,27 @@ function M.pin(keys,entry,who,label)
     keys.open=true
     return true,'Added '..p.label..' to button '..#keys.pins..'.'
 end
+function M.autoPin(auto,entry,who,label)
+    local selector=M.recipient(who)
+    if not selector or not entry or not entry.name or not entry.id then return nil,'Choose an ability and recipient.' end
+    if type(entry.id)~='number' or entry.id<1 or entry.id%1~=0 or not M.validName(entry.name) then
+        return nil,'Enter an exact ability name and a positive ID.'
+    end
+    auto.pins=auto.pins or {}
+    for _,p in ipairs(auto.pins) do
+        if p.id==entry.id and p.aa==(entry.aa==true) and M.recipient(p.who)==selector then
+            return nil,'That action is already in Bot Auto.'
+        end
+    end
+    if #auto.pins>=50 then return nil,'Bot Auto supports up to 50 actions.' end
+    label=tidy(label)
+    if #label>32 or label:find('[%c#]') then return nil,'Use a label of up to 32 characters without #.' end
+    local aa=entry.aa==true
+    auto.pins[#auto.pins+1]={id=entry.id,name=entry.name,label=label~='' and label or entry.name,
+        who={mode=who.mode,class=who.class,name=who.name},disc=entry.disc,aa=aa,
+        cooldown=aa and 60 or nil}
+    return true,'Added '..entry.name..' to Bot Auto.'
+end
 M.heals={
     {key='hotheals',label='Heal over time',short='HoT'},
     {key='fastheals',label='Fast heals',short='Fast'},
@@ -117,9 +138,7 @@ local function stepLine(step,check)
     local id=step.id
     if check then
         if step.aa then
-            local ok,ability=pcall(function() return T.AltAbility(step.id) end)
-            local actual=ok and ability and tonumber(ability.ID()) or nil
-            if actual==id then id=actual else id=nil end
+            id=id>0 and id or nil -- The recipient bot, not this character, owns the AA.
         else id=verify(step) end
         if not id then return end
     end
@@ -299,9 +318,7 @@ local function send(state,cfg,now)
             for i,e in ipairs(job.entries) do
                 local id
                 if e.aa then
-                    local ok,ability=pcall(function() return T.AltAbility(e.id) end)
-                    local actual=ok and ability and tonumber(ability.ID()) or nil
-                    if actual and actual==e.id then id=actual end
+                    id=type(e.id)=='number' and e.id>0 and e.id%1==0 and e.id or nil
                 else id=verify(e) end
                 if not id then
                     state.keyJob=nil notice(state,e.aa and 'AA changed or unavailable. Check the button in Spells.' or 'Spell changed or missing. Check the button in Spells.') return
@@ -328,6 +345,49 @@ local function send(state,cfg,now)
         job.at=now+job.gap
         job.expires=job.at+1800
     end
+end
+
+local function autoUse(state,cfg,now)
+    local auto=cfg.botKeys and cfg.botKeys.auto
+    if not auto or not auto.enabled or type(auto.pins)~='table' or #auto.pins==0 then state.botAutoStatus='Off' return end
+    local me=T.Me
+    if T.EverQuest.GameState()~='INGAME' or me.Zoning() or (tonumber(me.ID()) or 0)<=0
+        or not cfg.profile or cfg.profile~=Config.identity() then return end
+    if me.Combat()~=true and me.CombatState()~='COMBAT' then state.botAutoStatus='Waiting for combat' return end
+    if state.keyJob or me.Dead() or me.Hovering() then return end
+    local target=T.Target
+    local targetID=tonumber(target.ID()) or 0
+    if targetID<=0 or target.Type()~='NPC' or target.Dead()~=false then
+        state.botAutoStatus='Waiting for a living NPC target'
+        return
+    end
+    local runtime=state.botAuto
+    if not runtime then runtime={nextAt=0,cursor=1} state.botAuto=runtime end
+    if now<runtime.nextAt then return end
+    for offset=0,#auto.pins-1 do
+        local index=(runtime.cursor+offset-1)%#auto.pins+1
+        local pin=auto.pins[index]
+        local left=M.cooldown(state,pin,now)
+        if not left or left<=0 then
+            local selector=M.recipient(pin.who)
+            local id
+            if pin.aa then
+                id=type(pin.id)=='number' and pin.id>0 and pin.id%1==0 and pin.id
+            else id=verify(pin) end
+            if selector and id then
+                local current=tonumber(T.Target.ID()) or 0
+                if current~=targetID or T.Target.Type()~='NPC' or T.Target.Dead()~=false then return end
+                mq.cmd('/say ^'..(pin.aa and 'cast aa ' or 'cast spellid ')..id..' '..selector)
+                startTimer(state,pin,id,now)
+                runtime.cursor=index%#auto.pins+1
+                runtime.nextAt=now+500
+                state.botAutoStatus='Requested '..pin.name
+                return
+            end
+        end
+    end
+    state.botAutoStatus='Waiting for actions to be ready'
+    runtime.nextAt=now+250
 end
 
 -- Use the current client's spell file as a name index. Check results against
@@ -384,6 +444,7 @@ function M.reset(state)
     aaCatalog=nil
     state.keyJob,state.botSearch,state.keyStatus=nil,nil,nil
     state.keyTimers=setmetatable({},{__mode='k'})
+    state.botAuto=nil
 end
 local function addResult(q,key)
     local s,name,id=spell(key)
@@ -485,6 +546,8 @@ end
 function M.tick(state,cfg)
     local ok,err=pcall(send,state,cfg,mq.gettime())
     if not ok then state.keyJob=nil notice(state,'Command unavailable. '..tostring(err)) end
+    local autoOK,autoErr=pcall(autoUse,state,cfg,mq.gettime())
+    if not autoOK then state.botAutoStatus='Paused: '..tostring(autoErr) end
     if state.botSearch and not state.botSearch.done then
         local success,why=pcall(scan,state)
         if not success then

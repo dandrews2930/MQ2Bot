@@ -534,7 +534,8 @@ local sections={
     Radar=RadarPanel.draw,
     Combat=drawCombatTab, Rotation=Panels.rotation, Readiness=Panels.readiness, Mobs=Panels.mobs,
     Camp=drawCampTab, Navigation=drawNavTab, Looting=drawLootTab, Inventory=Panels.inventory,
-    Bots=Desk.draw, Buffs=Panels.buffs, Settings=drawSettingsTab,
+    Bots=Desk.draw, ['Bot Auto']=function(state,cfg) Desk.auto(state,cfg) end,
+    Buffs=Panels.buffs, Settings=drawSettingsTab,
     Session=function(state,cfg)
         if Monitor.draw(state,cfg) then return end
         drawDashboard(state,cfg,true)
@@ -618,6 +619,10 @@ function M.draw(state, cfg)
             end
             if imgui.BeginTabItem('Bots') then
                 if Moon.supported() then Desk.draw(state,cfg) else Panels.bots(state,cfg) end
+                imgui.EndTabItem()
+            end
+            if imgui.BeginTabItem('Bot Auto') then
+                Desk.auto(state,cfg)
                 imgui.EndTabItem()
             end
             if imgui.BeginTabItem('Buffs') then

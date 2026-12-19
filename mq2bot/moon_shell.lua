@@ -10,7 +10,7 @@ local page='Overview'
 local pages={
     {'Overview'}, {'Combat','Battle'}, {'Rotation'}, {'Readiness'}, {'Mobs'},
     {'Camp','World'}, {'Radar'}, {'Navigation'}, {'Looting'}, {'Inventory'},
-    {'Bots','Party'}, {'Raid Timers'}, {'Boss Farm'}, {'Buffs'}, {'Session','System'}, {'Settings'},
+    {'Bots','Party'}, {'Bot Auto'}, {'Raid Timers'}, {'Boss Farm'}, {'Buffs'}, {'Session','System'}, {'Settings'},
 }
 function M.reset()
     page='Overview'
@@ -176,7 +176,8 @@ local function panelTitle(state,cfg)
     end
     local note=({['Boss Farm']=state.farm and state.farm.note or (cfg.farm.enabled and 'Ready' or 'Disabled'),
         Combat=state.modules.combat.status,Navigation=state.modules.nav.status,Looting=state.modules.loot.status,
-        Rotation=state.rotationStatus,Bots=state.groupStatus,Buffs=state.modules.buffs.status})[page]
+        Rotation=state.rotationStatus,Bots=state.groupStatus,Buffs=state.modules.buffs.status,
+        ['Bot Auto']=state.botAutoStatus})[page]
     if note then D.text(x+w*.41,y+17,note,D.muted,13,w*.59,'right') end
     D.lineTo(x,y+38,x+w,y+38,D.line)
     D.lineTo(x,y+38,x+92,y+38,D.gold)

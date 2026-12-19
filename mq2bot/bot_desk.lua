@@ -12,7 +12,7 @@ local M={}
 local ui
 function M.reset()
     ui={gear={find='',page=1,raid=true,details=true,gains=false},page='Orders',who={mode='all'},cast={mode='class',class=16},query='',kind='Both',cap=0,label='',
-        filterClass=16,pageKeys=1,title='',section=1,plan=false,add='',botFilter='',searchPage=1}
+        filterClass=16,pageKeys=1,title='',section=1,plan=false,add='',botFilter='',searchPage=1,autoAAName='',autoAAId=0}
 end
 M.reset()
 function M.open(state,cfg,page)
@@ -402,8 +402,51 @@ local function search(s)
     ui.picked,ui.searchPage,ui.note=nil,1,nil
     Keys.search(s,ui.query,ui.filterClass,ui.cap,ui.kind)
 end
-local function spellPage(s,cfg)
-    I.TextWrapped('Search spells and disciplines from your client file. Choose AA to browse activated AAs across all classes; enter a name to narrow the list.')
+local function spellPage(s,cfg,autoMode)
+    if autoMode then
+        local auto=cfg.botKeys.auto
+        auto.enabled=I.Checkbox('Enable Bot Auto',auto.enabled)
+        I.SameLine()
+        I.TextDisabled('%s',s.botAutoStatus or 'Waiting for combat')
+        I.SameLine()
+        if I.SmallButton('Save Bot Auto') then save(s) end
+        I.TextWrapped('When your character is in combat with a living NPC targeted, MQ2Bot sends one ready action at a time to the selected bots. This runs while the main controller is stopped. Disc and spell cooldowns use the client recast estimate. AA cooldowns default to 60 seconds and need a manual override if your server differs.')
+        I.SeparatorText('Automatic actions')
+        auto.pins=auto.pins or {}
+        for i,p in ipairs(auto.pins) do
+            I.PushID('auto'..i)
+            if I.SmallButton('Up') and i>1 then auto.pins[i],auto.pins[i-1]=auto.pins[i-1],p save(s) end
+            I.SameLine()
+            if I.SmallButton('Down') and i<#auto.pins then auto.pins[i],auto.pins[i+1]=auto.pins[i+1],p save(s) end
+            I.SameLine()
+            if I.SmallButton('Remove') then table.remove(auto.pins,i) s.keyTimers[p]=nil save(s) I.PopID() break end
+            I.SameLine()
+            local _,who=Keys.recipient(p.who)
+            I.Text('%s  /  %s  /  %s',p.name,who or 'Choose recipient',p.aa and 'AA' or p.disc and 'Disc' or 'Spell')
+            I.SameLine()
+            local base=math.ceil((Keys.recast(p,p.id) or 0)/1000)
+            local cd,changed=I.InputInt('Cooldown##auto',p.cooldown==nil and base or p.cooldown)
+            if changed then p.cooldown=math.max(0,math.min(86400,cd)) save(s) end
+            I.PopID()
+        end
+        I.TextDisabled('Set cooldown to 0 to retry every half second. The EQEmu command does not report whether a bot accepted the cast.')
+        I.SeparatorText('Add an AA by ID')
+        I.TextWrapped('Use this for an AA that is not available in the client character list. Enter the AA ID and choose the bot class above.')
+        I.SetNextItemWidth(190)
+        ui.autoAAName=I.InputTextWithHint('##auto_aa_name','AA name',ui.autoAAName)
+        I.SameLine()
+        I.SetNextItemWidth(100)
+        ui.autoAAId=math.max(0,I.InputInt('AA ID##auto',ui.autoAAId))
+        I.SameLine()
+        if I.Button('Add AA##auto') then
+            local ok,msg=Keys.autoPin(auto,{id=ui.autoAAId,name=ui.autoAAName,aa=true},ui.cast,'')
+            ui.note=msg
+            if ok then ui.autoAAName,ui.autoAAId='',0 save(s) end
+        end
+        if ui.note then I.TextWrapped('%s',ui.note) end
+    else
+        I.TextWrapped('Search spells and disciplines from your client file. AA search uses the current character data; use Add an AA by ID under Bot Auto for another class.')
+    end
     I.SetNextItemWidth(209)
     local changed
     ui.query,changed=I.InputTextWithHint('##spell_search',ui.kind=='AA' and 'Filter activated AAs (optional)' or 'Spell or discipline name',ui.query)
@@ -459,20 +502,24 @@ local function spellPage(s,cfg)
     end
     local e=ui.picked
     if not e then I.TextDisabled('Select a result to make a button.') return end
-    I.SeparatorText('New hotkey')
+    I.SeparatorText(autoMode and 'New automatic action' or 'New hotkey')
     I.Text('Send to') I.SameLine()
     recipients(s,ui.cast,'cast',183)
     one(ui.cast,'cast')
     I.SetNextItemWidth(224)
     ui.label=I.InputTextWithHint('##button_label',e.name,ui.label)
     I.SameLine()
-    if I.Button('Add to bar') then
+    if autoMode and I.Button('Add to Bot Auto') then
+        local ok,msg=Keys.autoPin(cfg.botKeys.auto,e,ui.cast,ui.label)
+        ui.note=msg
+        if ok then save(s) end
+    elseif not autoMode and I.Button('Add to bar') then
         local ok,msg=Keys.pin(cfg.botKeys,e,ui.cast,ui.label)
         ui.note=msg
         if ok then ui.pageKeys=math.ceil(#cfg.botKeys.pins/6) save(s) end
     end
     I.SameLine()
-    if I.Button('Add to sequence') then
+    if not autoMode and I.Button('Add to sequence') then
         local h=sequenceDraft()
         local ok,msg=Keys.addStep(h,e,ui.cast)
         ui.note=ok and (msg..' Open Hotkeys to name and save the sequence.') or msg
@@ -486,7 +533,8 @@ local function spellPage(s,cfg)
     local suffix=Keys.recipient(ui.cast)
     I.TextDisabled('%s',suffix and (e.aa and ('^cast aa '..e.id..' '..suffix) or ('^cast spellid '..e.id..' '..suffix)) or 'Enter one bot name.')
     if ui.note then I.TextWrapped('%s',ui.note) end
-    I.TextWrapped('Adding a button does not cast. The bot checks its own ability, level and cooldown when it receives the order.')
+    I.TextWrapped(autoMode and 'The selected bot checks its own ability and cooldown when it receives the order.'
+        or 'Adding a button does not cast. The bot checks its own ability, level and cooldown when it receives the order.')
 end
 
 local function names(tbl)
@@ -713,6 +761,7 @@ function M.draw(s,cfg)
     if ui.page=='Orders' then commandPage(s,cfg)
     elseif ui.page=='Hotkeys' then hotkeys(s,cfg)
     elseif ui.page=='Spells' then spellPage(s,cfg)
+    elseif ui.page=='Bot Auto' then spellPage(s,cfg,true)
     elseif ui.page=='Groups' then Panels.bots(s,cfg)
     elseif ui.page=='Raid' then raidPage(s,cfg)
     else GearView.draw(s,cfg,ui.gear) end
@@ -722,5 +771,8 @@ function M.draw(s,cfg)
         if ui.page=='Raid' and s.raidNote then I.TextWrapped('%s',s.raidNote) end
     end
     if s.saveFailed then I.TextWrapped('%s',s.saveNotice or 'Save failed.') end
+end
+function M.auto(s,cfg)
+    spellPage(s,cfg,true)
 end
 return M
