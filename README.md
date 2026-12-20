@@ -1,6 +1,8 @@
-# MQ2Bot 2.5.5
+# MQ2Bot 2.5.6
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Fixed in 2.5.6** · In [Bots → Upgrades](mq2bot/README.md#raid-gear-management), select a rogue's **Primary** row and click **Read Backstab**. MQ2Bot reads the damage fields in RoF2's item window for the cursor dagger and the saved primary, then shows the change before you click **Give**.
 
 **New in 2.5.5** · Click **Healer setup** between fights on the HUD, compact Orders bar or **Bots → Orders**. It puts clerics, druids and shamans on Assist, stops their melee and enables single-target slows for shamans and enchanters. Choose a saved all-bot heal preset to send last. [How setup works](mq2bot/README.md#healer-setup)
 

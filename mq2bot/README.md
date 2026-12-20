@@ -1,4 +1,4 @@
-# MQ2Bot 2.5.5
+# MQ2Bot 2.5.6
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -412,7 +412,11 @@ Open **Bots → Upgrades**, click **Gear** on the compact bar or use `/mq2bot ge
 
 **Check your own gear first.** Put an item on your cursor. The gold **YOU** rows compare it to your live equipment, including each eligible ear, wrist or finger. They stay above the bots when you search, change pages or turn on **Upgrades only**. You can do this without a raid or a scan. These rows are read-only. Equip your own items in EQ.
 
-**Rogue primaries** require a one-handed piercing weapon with verified positive Backstab damage. The **BS** score shows the change in Backstab damage. A replacement must improve it. Use **Read Backstab** for the cursor dagger and **Read missing stats** with an empty cursor for saved bot scans. These checks may open item windows through MQ2ItemDisplay. Unknown Backstab damage blocks the primary handoff. Fill a rogue bot's primary before giving it an offhand weapon that can go in either hand. Some servers choose the first open hand.
+**Rogue primaries** require a one-handed piercing weapon with verified positive Backstab damage. A replacement must improve that damage. Fill a rogue bot's primary before giving it an offhand weapon that can go in either hand. Some servers choose the first open hand.
+
+If you see **BS ?**, leave the dagger on your cursor, clear **Upgrades only**, select the rogue's **Primary** row and click **Read Backstab**. MQ2Bot uses MQ2ItemDisplay to open the weapon links it needs, including the equipped weapon from your saved scan. Leave the item on the cursor while the windows open. The comparison shows the old and new damage and the **BS** score shows the gain. Base damage and Backstab skill percentages do not count. Click **Give** to confirm the handoff.
+
+With an empty cursor, **Read missing stats** checks your saved raid scans. If Backstab is still unknown, check that MQ2ItemDisplay is loaded and scan the bot again for a fresh link. MQ2Bot keeps the handoff blocked until it can verify the upgrade.
 
 1. Stand still out of combat with your bots in the raid and clear the cursor. Close loot, trade and confirmation windows. Run only one bot inventory scanner at a time. The server's slot lines omit the bot's name.
 2. Click **Scan raid**. MQ2Bot checks ownership with `^botlist` and requests one inventory at a time with `^inventorylist byname`. It leaves your game target alone. A complete scan replaces that bot's old record. An interrupted or overlapping reply stops the scan and keeps previous complete records.

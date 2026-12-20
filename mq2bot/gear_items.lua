@@ -28,31 +28,95 @@ function M.piercing(item)
     return kind=='piercing' or kind=='1hpiercing' or kind=='1hpierce' or kind=='dagger'
 end
 
--- Older clients expose the Backstab Dmg line only in MQ2ItemDisplay.
--- Never read the last open item's stats without matching its identity.
-function M.displayBackstab(item)
+-- Multiple item windows can be open, including different items with the
+-- same name. Only ever read the window belonging to this exact item.
+local function display(item)
     return read(function()
         local d=mq.TLO.DisplayItem
-        if not d or not d() then return end
-        local t=d.Item or d
-        if tonumber(t.ID())~=item.id or t.Name()~=item.name then return end
-        local text=(read(function() return d.Info() end) or '')..' '..(read(function() return d.Information() end) or '')
-        text=text:lower():gsub('<[^>]*>',' '):gsub('damage','dmg')
-        return tonumber(text:match('back%s*stab%s+dmg%s*:%s*%+?(%d+)') or '')
+        if not d or not item.id or not item.name then return end
+        local function matches(w)
+            if not w or not w() then return false end
+            local t=w.Item or w
+            return tonumber(t.ID())==item.id and t.Name()==item.name
+        end
+        if matches(d) then return d end
+        local other=d('id '..item.id)
+        if matches(other) then return other end
     end)
+end
+
+local function plain(text)
+    return (tostring(text or ''):lower():gsub('<[^>]*>',' '):gsub('&nbsp;',' ')
+        :gsub('\194?\160',' '):gsub('damage','dmg'))
+end
+
+-- RoF2 draws the weapon table with separate labels and values. The item
+-- description may contain only a Backstab skill modifier, which is a %.
+local function backstab(d)
+    local window=read(function() return d.Window end)
+    if window then
+        local function field(key)
+            return read(function()
+                local child=window.Child(key)
+                if child and (not child.Open or child.Open()~=false) then return child.Text() end
+            end)
+        end
+        -- The default UI puts this just below Base Dmg in column three.
+        for col=3,1,-1 do
+            for row=1,26 do
+                local key='IDW_Row'..row..'Col'..col
+                local label=field(key..'Stat')
+                if label and plain(label):match('^%s*back%s*stab%s*dmg%s*:?%s*$') then
+                    return tonumber(plain(field(key..'Value')):match('^%s*%+?(%d+)%s*$') or '')
+                end
+            end
+        end
+    end
+    for _,key in ipairs({'Info','Information'}) do
+        local text=plain(read(function() return d[key]() end))
+        local value,after=text:match('%f[%a]back%s*stab%s*dmg%s*:?%s*%+?(%d+)()')
+        if value and not text:sub(after):find('^%s*[%%%.]') then return tonumber(value) end
+    end
+end
+
+function M.displayStats(item)
+    local d=display(item)
+    if not d then return end
+    local stats=M.stats(d.Item or d)
+    stats.weaponType=stats.weaponType or item.weaponType
+    if M.piercing(stats) then stats.backstab=stats.backstab or backstab(d) end
+    return stats
+end
+
+function M.displayBackstab(item)
+    local d=display(item)
+    if d then return backstab(d) end
 end
 
 -- One verified link per request. The controller polls on subsequent ticks.
 function M.inspectDagger(item,check,now)
-    if not M.piercing(item) or item.backstab~=nil then return true end
-    item.backstab=check.value or M.displayBackstab(item)
-    if item.backstab then check.value=item.backstab return true end
+    if item.weaponType and not M.piercing(item) then return true end
+    item.backstab=item.backstab or check.value
+    if item.backstab==nil or not item.weaponType then
+        local stats=M.displayStats(item)
+        if stats then
+            item.weaponType=stats.weaponType or item.weaponType
+            item.backstab=stats.backstab
+        end
+    end
+    if item.weaponType and (not M.piercing(item) or item.backstab~=nil) then
+        check.value=item.backstab
+        return true
+    end
     if not check.untilMs then
         check.untilMs=now
         local ok,opened=pcall(function()
-            if not mq.TLO.DisplayItem or not item.click then return end
-            local link=mq.ExtractLinks(item.click)[1]
-            if link and link.type==mq.LinkTypes.Item and link.link==item.click and link.text==item.name
+            -- Cursor links come from ItemLink(CLICKABLE). Raid scans save
+            -- the full item link from the bot's inventory reply.
+            local raw=item.click or item.link
+            if not mq.TLO.DisplayItem or not raw then return end
+            local link=mq.ExtractLinks(raw)[1]
+            if link and link.type==mq.LinkTypes.Item and link.link==raw and link.text==item.name
                     and tonumber(mq.ParseItemLink(link.link).itemID)==item.id then
                 mq.ExecuteTextLink(link)
                 return true
@@ -74,10 +138,13 @@ function M.primaryProblem(c,b,slot)
     end
     if slot~=13 then return end
     if not M.piercing(c) then return 'Rogue needs a piercing dagger' end
-    if not c.backstab or c.backstab<=0 then return 'Positive Backstab damage required' end
+    if c.backstab==nil then return 'Backstab unknown. Click Read Backstab.' end
+    if c.backstab<=0 then return 'Positive Backstab damage required' end
     local old=b.items[slot]
     if old and old.id and old.id~=c.id then
-        if not old.weaponType or (M.piercing(old) and not old.backstab) then return 'Read worn Backstab stats first' end
+        if not old.weaponType or (M.piercing(old) and not old.backstab) then
+            return 'Worn weapon unknown. Click Read Backstab.'
+        end
         if M.piercing(old) and c.backstab<=old.backstab then
             return ('No Backstab gain (%d to %d)'):format(old.backstab,c.backstab)
         end

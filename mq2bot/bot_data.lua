@@ -3,6 +3,7 @@ local mq=require('mq')
 local T=mq.TLO
 local Keys=require('bot_keys')
 local Items=require('gear_items')
+local Gear=require('gear')
 local M={}
 local function lower(s) return (s or ''):lower() end
 local function query(db,sql,owner,consume)
@@ -198,8 +199,37 @@ local function signature(state,cfg,item)
         local group,source=M.placement(state,cfg,b.name)
         parts[#parts+1]=table.concat({k,tostring(b.scanned),tostring(group),tostring(source),
             tostring(b.level),tostring(b.class),tostring(b.race)},':')
+        local primary=b.class==9 and b.items[13]
+        if primary then
+            parts[#parts+1]=table.concat({tostring(primary.id),tostring(primary.weaponType),tostring(primary.backstab)},':')
+        end
     end
     return table.concat(parts,'|')
+end
+function M.requestBackstab(state,c,pick)
+    local player=c.player
+    local worn=player and player.class==9 and player.items[13]
+    local check={item=c.item,cursor={},worn={},wornID=worn and worn.id}
+    if pick and pick.class==9 and pick.number==13 and pick.scanned and pick.old.id and pick.old.id~=c.item.id
+            and (not pick.old.weaponType or Items.piercing(pick.old) and pick.old.backstab==nil) then
+        check.key,check.primary,check.bot=lower(pick.name),pick.old,{}
+    end
+    state.daggerCheck=check
+end
+local function readDaggers(state,cfg,check,item,player)
+    local now=mq.gettime()
+    if not Items.inspectDagger(item,check.cursor,now) then return 'Reading '..item.name end
+    if item.backstab==nil then return 'Could not read '..item.name..'. Check MQ2ItemDisplay and retry.' end
+    if check.primary then
+        local done,message=Gear.readPrimary(state,cfg,check,now)
+        if not done then return 'Reading '..check.primary.name end
+        check.primary,check.warning=nil,message
+    end
+    local worn=player.class==9 and player.items[13]
+    if worn and worn.id and worn.id==check.wornID then
+        if not Items.inspectDagger(worn,check.worn,now) then return 'Reading '..worn.name end
+    end
+    return check.warning
 end
 function M.compare(state,cfg)
     local item=Items.cursor()
@@ -213,20 +243,21 @@ function M.compare(state,cfg)
     local check=state.daggerCheck
     if check and not Items.sameCursor(check.item,item) then state.daggerCheck,check=nil,nil end
     if Items.piercing(item) then
-        item.backstab=item.backstab or Items.displayBackstab(item)
-        if check then
-            local ready=Items.inspectDagger(item,check.cursor,mq.gettime())
-            local worn=player.class==9 and player.items[13]
-            if ready and worn and worn.id and worn.id==check.wornID then
-                Items.inspectDagger(worn,check.worn,mq.gettime())
-            end
+        -- Keep the cursor reading when the next link takes over the window.
+        if old and item.link and Items.sameCursor(old.item,item) then
+            item.backstab=item.backstab or old.item.backstab
+        end
+        if check and not state.gear.job and not state.gear.request then
+            check.message=readDaggers(state,cfg,check,item,player)
+        else
+            item.backstab=item.backstab or Items.displayBackstab(item)
         end
         for i,r in ipairs(player.rows) do
             if r.number==13 and player.class==9 then player.rows[i]=Items.row(item,player,13,nil,'player') end
         end
     end
     local sig=signature(state,cfg,item)
-    if old and old.id==item.id and old.sig==sig then old.player=player return end
+    if old and old.id==item.id and old.sig==sig then old.player,old.item=player,item return end
     local result={id=item.id,rows={},item=item,sig=sig,player=player}
     state.comparison=result
     result.name=item.name

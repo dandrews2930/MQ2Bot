@@ -121,11 +121,12 @@ local function delta(v)
     return v and (v==0 and '0' or ('%+d'):format(v)) or '-'
 end
 local function ranking(s,c,ui)
-    local rows,best={},nil
+    local rows,best,pick={},nil,nil
     for _,r in ipairs(c.rows) do
         if match(ui,r) and (not ui.gains or (r.score or 0)>0) then
             rows[#rows+1]=r
             if not best and r.score and r.score>0 then best=r end
+            if ui.pick==r.name..'_'..r.number then pick=r end
         end
     end
     local player=c.player
@@ -137,11 +138,12 @@ local function ranking(s,c,ui)
     if #rows>0 then start,last=page(ui,#rows,#own) end
     if Items.piercing(c.item) then
         if #rows>0 then I.SameLine() end
-        if I.SmallButton('Read Backstab') then
-            local worn=player and player.items[13]
-            s.daggerCheck={item=c.item,cursor={},worn={},wornID=worn and worn.id}
+        if not s.gear.job and not s.gear.request then
+            if I.SmallButton('Read Backstab') then Data.requestBackstab(s,c,pick) end
+            I.SameLine()
         end
-        I.SameLine() I.TextDisabled('BS %s',tostring(c.item.backstab or '?'))
+        I.TextDisabled('BS %s',tostring(c.item.backstab or '?'))
+        if s.daggerCheck and s.daggerCheck.message then I.TextWrapped('%s',s.daggerCheck.message) end
     end
     if #rows==0 and #own==0 then
         I.TextWrapped('No matching bot slots. Clear filters or scan with an empty cursor.')
@@ -188,15 +190,20 @@ local function ranking(s,c,ui)
         I.TextWrapped('No matching bot slots. Your rows are comparison only.')
         return
     end
-    local pick
-    for _,r in ipairs(rows) do if ui.pick==r.name..'_'..r.number then pick=r end end
     if not pick then
-        I.TextWrapped('Select a bot to review a handoff. Your rows are comparison only. Check augments, effects and both hands.')
+        if Items.piercing(c.item) then
+            I.TextWrapped('Select a rogue primary and click Read Backstab to compare both weapons. Clear Upgrades only to see unknown stats.')
+        else
+            I.TextWrapped('Select a bot to review a handoff. Your rows are comparison only. Check augments, effects and both hands.')
+        end
         return
     end
     local r=pick
     I.TextWrapped('%s   /   %s   /   %s   /   %s   /   %s',r.name,group(r),r.role,r.slot,
         r.old.empty and 'Empty slot' or 'Replaces '..(r.current or 'unknown'))
+    if r.backstab then
+        I.TextWrapped('Backstab damage   %d to %d   (%+d)',c.item.backstab-r.backstab,c.item.backstab,r.backstab)
+    end
     local live=s.liveBots.raid[r.name:lower()]
     if r.reason and r.reason~='Stats missing' and r.reason~='Check item types' then I.TextDisabled('%s',r.reason)
     elseif not live or not live.here then I.TextDisabled('Recipient must be here in the live raid.')

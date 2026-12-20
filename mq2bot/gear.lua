@@ -11,6 +11,7 @@ local Update=require('update')
 local M={}
 
 function M.reset(s)
+    s.daggerCheck=nil
     s.gear={bots={},note='Scan your raid while idle or paused.'}
 end
 
@@ -37,6 +38,31 @@ local function save(g)
     local ok=pcall(mq.pickle,filename(g.profile),{profile=g.profile,bots=g.bots})
     if ok then g.dirty=nil end
     return ok
+end
+-- A manual comparison can fill a missing primary stat from the saved
+-- inventory link without collecting the raid's equipment again.
+function M.readPrimary(s,cfg,check,now)
+    local g=s.gear
+    local b=g.bots[check.key]
+    local old=check.primary
+    if not b or b.class~=9 or b.items[13]~=old or s.botCache[check.key]~=b then
+        return true,'Equipment changed. Select the rogue again.'
+    end
+    if not Items.inspectDagger(old,check.bot,now) then return false end
+    if not old.weaponType or Items.piercing(old) and old.backstab==nil then
+        return true,'Could not read '..old.name..'. Check MQ2ItemDisplay and retry.'
+    end
+    -- Bots with identical full links wear the same variant. A name or
+    -- an item ID alone is insufficient to share stats between copies.
+    for _,other in pairs(g.bots) do
+        local v=other.items[13]
+        if old.link and other.class==9 and v and Items.sameSlot(old,v) and v.backstab==nil then
+            v.weaponType,v.backstab=old.weaponType,old.backstab
+        end
+    end
+    g.profile,g.dirty=cfg.profile,true
+    if not save(g) then return true,'Backstab read for this session. Could not save gear.' end
+    return true
 end
 local function finish(s,msg,warning)
     local g=s.gear
@@ -155,7 +181,7 @@ local function eligible(s,j)
     local live=s.liveBots.raid[j.key]
     return live and live.here and live.id==j.spawn and live.id>0
 end
-local function collect(j,item)
+local function collect(j,item,roguePrimary)
     if not item.link or not item.id then return end
     local list=j.byLink[item.link]
     if not list then
@@ -164,19 +190,7 @@ local function collect(j,item)
         j.byLink[item.link]=list
     end
     list[#list+1]=item
-end
-local function statsFrom(t,entry)
-    if not t or tonumber(t.ID())~=entry.id or t.Name()~=entry.name then return end
-    local stats=Items.stats(t)
-    if Items.piercing(stats) then stats.backstab=stats.backstab or Items.displayBackstab(entry) end
-    if stats.hp and stats.ac and stats.mana and stats.endurance then return stats end
-end
-local function readStats(j)
-    local di=T.DisplayItem
-    if di and di() then
-        local entry=j.byLink[j.links[j.index]][1]
-        return statsFrom(di.Item,entry) or statsFrom(di,entry)
-    end
+    if roguePrimary then list.roguePrimary=true end
 end
 local function needStats(item,roguePrimary)
     return item and item.id and (not item.hp or not item.ac or not item.mana or not item.endurance
@@ -208,12 +222,17 @@ local function inspect(s,j,now)
         j.wait=now+1800
         return
     end
-    local ok,stats=pcall(readStats,j)
-    if ok and stats then
-        for _,item in ipairs(j.byLink[raw]) do
+    local ok,stats=pcall(Items.displayStats,entry)
+    local list=j.byLink[raw]
+    if ok and stats and stats.hp and stats.ac and stats.mana and stats.endurance then
+        -- The stat cells can populate a frame later than the item record.
+        local missing=list.roguePrimary and (not stats.weaponType or Items.piercing(stats) and stats.backstab==nil)
+        if missing and now<j.wait then return end
+        for _,item in ipairs(list) do
             for k,v in pairs(stats) do item[k]=v end
         end
-        j.read,g.dirty,j.misses=j.read+1,true,0
+        if not missing then j.read=j.read+1 end
+        g.dirty,j.misses=true,0
     elseif now<j.wait then return
     else
         j.misses=(j.misses or 0)+1
@@ -241,7 +260,10 @@ local function start(s,cfg,req,now)
     if j.onlyStats then
         for key,b in pairs(g.bots) do
             if s.liveBots.raid[key] then
-                for slot,item in pairs(b.items) do if needStats(item,b.class==9 and slot==13) then collect(j,item) end end
+                for slot,item in pairs(b.items) do
+                    local primary=b.class==9 and slot==13
+                    if needStats(item,primary) then collect(j,item,primary) end
+                end
             end
         end
         if #j.links==0 then return finish(s,'No missing stats in saved raid scans.') end
@@ -319,7 +341,8 @@ local function remember(s,j)
             if j.sent and not j.already[slot] and item.id==j.give.item.id and item.name==j.give.item.name then
                 for _,k in ipairs({'hp','ac','mana','endurance','damage','delay','weaponType','backstab'}) do item[k]=j.give.item[k] end
             end
-            if j.details and needStats(item,b.class==9 and slot==13) then collect(j,item) end
+            local primary=b.class==9 and slot==13
+            if j.details and needStats(item,primary) then collect(j,item,primary) end
         end
     end
     b.items,b.scanned=j.items,os.time()
