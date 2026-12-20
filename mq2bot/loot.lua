@@ -249,9 +249,9 @@ function M.corpseTooFar(state)
     job.requested, job.targeted, job.warpAt, job.landedAt = nil, nil, nil, nil
     job.retryAfter = mq.gettime() + 500
     job.deadline = job.retryAfter + 5000
-    mq.cmd('#corpsefix')
+    mq.cmd('/say #corpsefix')
     state.modules.loot.status = 'Fixing corpse position before retry'
-    state.addLog('warn', 'Corpse ' .. job.id .. ' was out of loot range after warp; trying #corpsefix')
+    state.addLog('warn', 'Corpse ' .. job.id .. ' was out of loot range after warp. Sent /say #corpsefix')
     return true
 end
 

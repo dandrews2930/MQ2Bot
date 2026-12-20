@@ -1,6 +1,8 @@
-# MQ2Bot 2.5.6
+# MQ2Bot 2.5.7
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Fixed in 2.5.7** · If the server reports that a corpse is too far away after a warp, MQ2Bot now sends `/say #corpsefix` once and retries the same corpse.
 
 **Fixed in 2.5.6** · In [Bots → Upgrades](mq2bot/README.md#raid-gear-management), select a rogue's **Primary** row and click **Read Backstab**. MQ2Bot reads the damage fields in RoF2's item window for the cursor dagger and the saved primary, then shows the change before you click **Give**.
 
@@ -20,7 +22,7 @@ A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot gr
 
 **New in 2.4.6** · Configure bot spells, disciplines and AAs to trigger during your combat even when the main controller is stopped.
 
-**New in 2.4.3** · After a warped corpse rejects the first loot request as too far away, MQ2Bot runs `#corpsefix` and retries that same corpse before moving on.
+**New in 2.4.3** · Added a retry when the server reports a corpse is too far away after a warp.
 
 **New in 2.4.2** · Build spell, discipline and activated AA buttons or mix them into multi-step bot hotkeys. AA orders use the server's `^cast aa` command and can target all spawned bots, one class or one named bot.
 
