@@ -93,11 +93,13 @@ local function handleCommand(...)
         if not cfg.profile or cfg.profile~=Config.identity() then State.addLog('warn','Waiting for character profile') return end
         if Bot.start(State, cfg) then Records.begin(State) end
     elseif sub == 'pause' then
-        State.keyJob,State.raidJob,State.raidRequest=nil,nil,nil
+        State.keyJob=nil
+        Raid.cancel(State)
         if not State.engaged then Raid.stopRefill(State) end
         Bot.pause(State)
     elseif sub == 'stop' then
-        State.keyJob,State.raidJob,State.raidRequest=nil,nil,nil
+        State.keyJob=nil
+        Raid.cancel(State)
         Bot.stop(State)
         Records.finish(State)
     elseif sub == 'update' then
@@ -165,7 +167,8 @@ local function handleCommand(...)
     elseif sub == 'savedcamp' then
         campRequest()
     elseif sub == 'reload' then
-        if State.botAutoJob or State.botBurn or State.botBuffJob then
+        Raid.cancel(State)
+        if State.botAutoJob or State.botBurn or State.botBuffJob or State.raidJob then
             State.reloadAfterOrders=true
             return
         end
@@ -276,7 +279,7 @@ while not State.terminate do
         break
     end
     Keys.tick(State,cfg)
-    if State.reloadAfterOrders and not State.botAutoJob and not State.botBurn and not State.botBuffJob then
+    if State.reloadAfterOrders and not State.botAutoJob and not State.botBurn and not State.botBuffJob and not State.raidJob then
         State.reloadAfterOrders=nil
         handleCommand('reload')
     end

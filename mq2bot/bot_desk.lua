@@ -886,12 +886,12 @@ local function raidPage(s,cfg)
     I.SameLine() I.SetNextItemWidth(176)
     if I.BeginCombo('##raidlayout',raid.selected~='' and raid.selected or 'Load layout') then
         for _,name in ipairs(names(raid.saved)) do
-            if I.Selectable(name,raid.selected==name) then loadPlan(s,cfg,name,raid.saved[name],false) end
+            if chosen(name,raid.selected==name) then loadPlan(s,cfg,name,raid.saved[name],false) end
         end
         if next(s.importedRaids) then
             I.SeparatorText('From EmuBot')
             for _,name in ipairs(names(s.importedRaids)) do
-                if I.Selectable(name..'##emubot',false) then loadPlan(s,cfg,name,s.importedRaids[name],true) end
+                if chosen(name..'##emubot',false) then loadPlan(s,cfg,name,s.importedRaids[name],true) end
             end
         end
         I.EndCombo()
@@ -920,9 +920,29 @@ local function raidPage(s,cfg)
         end
         I.SameLine()
         if I.SmallButton('Cancel pick') then ui.carry,ui.place=nil,nil end
+        if s.raidJob then
+            if I.Button('Cancel raid job') then s.raidRequest='cancel' end
+        else
+            if I.Button('Form raid') then s.raidRequest='form' end
+            I.SameLine()
+            if I.Button('Fill only') then s.raidRequest='fill' end
+            I.SameLine()
+            if I.Button('Apply groups') then s.raidRequest='apply' end
+        end
+        I.SameLine()
+        local old=raid.maintain
+        raid.maintain=I.Checkbox('Refill saved raid',raid.maintain)
+        if old~=raid.maintain then
+            s.refillStopped,s.afterRaid=false,nil
+            if raid.selected=='' then raid.maintain=false s.raidNote='Save a layout before enabling refill.'
+            else save(s) end
+        end
+    elseif s.raidJob then
+        if I.Button('Cancel raid job') then s.raidRequest='cancel' end
     elseif #s.liveBots.extra>0 then
         I.TextWrapped('Ungrouped   %s',table.concat(s.liveBots.extra,', '))
     end
+    if s.raidNote then I.TextWrapped('%s',s.raidNote) end
     grid(s,cfg)
     if ui.pickedBot then
         I.Text('%s',ui.pickedBot) I.SameLine()
@@ -945,22 +965,7 @@ local function raidPage(s,cfg)
     end
     if ui.plan then
         if ui.place or ui.carry then I.TextDisabled('Pick a slot for %s.',ui.place or raid.slots[ui.carry] or 'this bot')
-        else I.TextDisabled('Drag to swap slots. Use Move to switch pages. Live groups change only on Apply.') end
-        if s.raidJob then
-            if I.Button('Cancel raid job') then s.raidRequest='cancel' end
-        else
-            if I.Button('Fill missing') then s.raidRequest='fill' end
-            I.SameLine()
-            if I.Button('Apply groups') then s.raidRequest='apply' end
-        end
-        I.SameLine()
-        local old=raid.maintain
-        raid.maintain=I.Checkbox('Refill saved raid',raid.maintain)
-        if old~=raid.maintain then
-            s.refillStopped,s.afterRaid=false,nil
-            if raid.selected=='' then raid.maintain=false s.raidNote='Save a layout before enabling refill.'
-            else save(s) end
-        end
+        else I.TextDisabled('Drag to swap slots. Use Move to switch pages.') end
         if raid.maintain then
             if s.refillStopped then
                 I.TextDisabled('Auto refill stopped.') I.SameLine()
@@ -976,7 +981,7 @@ local function raidPage(s,cfg)
         raid.fillDelay=Raid.delay(raid)
         I.SameLine()
         if I.SmallButton('Save speed') then save(s) end
-        I.TextWrapped('As raid leader, you can auto-respawn saved bots in a locked raid. Unlock to invite missing members or use Fill missing. Raise the delay if your server misses orders.')
+        I.TextWrapped('Start unlocked. Form raid spawns and invites your bots, then briefly locks the raid to place them and your ungrouped character as shown. Fill only skips grouping. Apply groups needs a locked raid.')
         I.SetNextItemWidth(175)
         ui.add=I.InputTextWithHint('##known_name','Exact bot name',ui.add)
         I.SameLine()
@@ -987,7 +992,7 @@ local function raidPage(s,cfg)
         end
         I.SameLine()
         if I.SmallButton('Forget name') then raid.owned[ui.add:lower()]=nil save(s) end
-    elseif s.raidJob and I.Button('Cancel raid job') then s.raidRequest='cancel' end
+    end
 end
 function M.draw(s,cfg)
     s.raidSeen=mq.gettime()
@@ -1010,7 +1015,6 @@ function M.draw(s,cfg)
     if ui.page=='Raid' or (ui.page=='Upgrades' and not s.gear.bagPane) then
         if I.SmallButton('Refresh EmuBot') then s.refreshBots=true end
         I.SameLine() I.TextDisabled('%s',s.cacheNote or 'Reading local roster...')
-        if ui.page=='Raid' and s.raidNote then I.TextWrapped('%s',s.raidNote) end
     end
     if s.saveFailed then I.TextWrapped('%s',s.saveNotice or 'Save failed.') end
 end

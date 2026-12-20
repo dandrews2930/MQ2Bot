@@ -1,6 +1,8 @@
-# MQ2Bot 2.5.2
+# MQ2Bot 2.5.3
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.5.3** · Under **Bots → Raid → Plan**, select a layout and click **Form raid**. MQ2Bot spawns and invites your bots, temporarily locks the raid to seat them in the planned groups, then unlocks it. Use **Fill only** for just the spawns and invites.
 
 **Fixed in 2.5.2** · Bot Auto recognizes the separate effects for Bloodlust Aura, Champion's Aura and other auras in both Buffs and Songs. Existing rows work without editing. Custom effect names still take precedence.
 

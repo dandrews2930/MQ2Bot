@@ -189,6 +189,10 @@ local function tick(state, cfg)
     -- or Boss Farm tries to acquire, clear or attack a target.
     local orders=state.botAutoJob or state.botBurn
     if state.botBuffJob or (orders and orders.ownsTarget) then return end
+    -- Let manual raid setup finish before acquiring a new NPC. Fresh aggro
+    -- interrupts the job in Raid.tick and always takes priority.
+    if state.raidJob and state.raidJob.form and state.addCount==0 and not me.Combat()
+            and me.CombatState()~='COMBAT' then return end
     if state.farm then
         Session.tick(state,now)
         local reason=Farm.tick(state,cfg,now)

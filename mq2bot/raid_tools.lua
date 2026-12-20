@@ -39,12 +39,56 @@ local function quiet(s)
         and (tonumber(T.SpawnCount('npc xtarhater')()) or 0)==0 and (tonumber(T.Cursor.ID()) or 0)==0
         and not T.Window('LootWnd').Open() and not T.Window('ConfirmationDialogBox').Open()
 end
-local function finish(s,message)
+local function complete(s,message)
     s.raidJob,s.raidRequest,s.raidNote=nil,nil,message
     s.nextRefill=mq.gettime()+30000
 end
 local function leader()
-    return T.Raid.Leader.Name()==T.Me.Name()
+    local name=T.Me.Name()
+    return name and T.Raid.Leader.Name()==name
+end
+-- Only Form raid takes a temporary lock. Keep the job alive through the
+-- server's unlock acknowledgement, including cancellation during a lock.
+local function finish(s,message)
+    local j=s.raidJob
+    if j and j.form and (j.lockAt or j.opened) then
+        j.result=message
+        s.raidRequest,s.raidNote=nil,'Finishing raid setup...'
+        return
+    end
+    complete(s,message)
+end
+function M.cancel(s)
+    s.raidRequest=nil
+    if s.raidJob and not s.raidJob.result then finish(s,'Raid job cancelled.') end
+end
+local function release(s,cfg,j,now)
+    if j.zone~=s.zoneKey or j.profile~=Config.identity() or cfg.profile~=j.profile or Recovery.dead()
+            or not leader() or (tonumber(T.Raid.Members()) or 0)==0 then
+        return complete(s,'Raid setup interrupted. Check the raid lock.')
+    end
+    local win=T.Window('RaidWindow')
+    if j.lockAt then
+        local locked=T.Raid.Locked()
+        if locked==false and (j.locked or now>=j.lockAt+4500) then
+            j.lockAt=nil
+        else
+            j.releaseBy=j.releaseBy or now+6000
+            if now>=j.releaseBy then return complete(s,j.result..' Check the raid lock in EQ.') end
+            if locked and not j.unlockAt then
+                if not win.Open() then
+                    if not j.reopen then j.reopen=true win.DoOpen() end
+                    return
+                end
+                j.locked,j.unlockAt=true,now
+                mq.cmd('/notify RaidWindow RAID_UnlockButton LeftMouseUp')
+                s.raidNote='Restoring unlocked raid...'
+            end
+            return
+        end
+    end
+    if j.opened and win.Open() then win.DoClose() end
+    complete(s,j.result)
 end
 local function plan(s,cfg)
     local a=cfg.raid
@@ -100,6 +144,8 @@ local function observe(s,cfg,now)
     if s.engaged and cfg.combat.useBots and now>=s.nextRefill then return layout end
 end
 local function begin(s,cfg,mode,slots,auto,now)
+    local form=mode=='form'
+    if form then mode='fill' end
     if not next(slots) then return finish(s,'Load or capture a layout first.') end
     if not auto and not quiet(s) then return finish(s,'Try again out of combat with a free cursor.') end
     if mode=='apply' and (not leader() or not T.Raid.Locked()) then
@@ -109,7 +155,7 @@ local function begin(s,cfg,mode,slots,auto,now)
         return finish(s,'Fill needs the raid leader and an unlocked raid.')
     end
     if mode~='fill' and mode~='apply' then return finish(s,'Unknown raid action.') end
-    s.raidJob={slots=Data.copy(slots),auto=auto,mode=mode,zone=s.zoneKey,next=now,i=1,changed=0,skips=0,
+    s.raidJob={slots=Data.copy(slots),auto=auto,mode=mode,form=form,profile=cfg.profile,zone=s.zoneKey,next=now,i=1,changed=0,skips=0,
         pending={},seen={},untilMs=now+300000,spawns=0,deferred=0,
         plan=auto and slots or nil,retry=auto and s.afterRaid and s.afterRaid.retry}
     if mode=='fill' then s.afterRaid=nil end
@@ -127,6 +173,11 @@ end
 -- next bot, but wait for raid confirmation before sending another invite.
 local function fill(s,j,now)
     local locked=T.Raid.Locked()
+    -- The first invitation can create a raid before its leader is visible.
+    if j.form and s.liveBots.count>0 and not T.Raid.Leader.Name() then
+        j.leaderBy=j.leaderBy or now+4000
+        if now<j.leaderBy then s.raidNote='Waiting for raid leadership...' return end
+    end
     if s.liveBots.count>0 and (not leader() or (locked and not j.auto)) then return finish(s,'Raid locked or leadership changed.') end
     local raid=s.liveBots.raid
     -- A raid lock prevents new invites. Bots already assigned to a group
@@ -170,6 +221,12 @@ local function fill(s,j,now)
         j.i=j.i+1
     end
     if #j.pending==0 then
+        if j.form and s.liveBots.count>0 then
+            j.mode,j.invites,j.changed='apply',j.changed,0
+            j.next,j.untilMs=now+500,now+180000
+            s.raidNote='Invites finished. Checking live groups...'
+            return
+        end
         local msg=('Fill complete. %d spawn requests, %d invites, %d unavailable.'):format(j.spawns,j.changed,j.skips)
         if j.auto and j.skips>0 and not j.retry then
             s.afterRaid={plan=j.plan,due=now+5000,expires=now+120000,holdUntil=now+10000,retry=true}
@@ -207,57 +264,113 @@ local function findRow(list,name)
         if (list.List(i,2)() or ''):lower()==name:lower() then return i end
     end
 end
-local function assign(s,j,now)
-    if not leader() or not T.Raid.Locked() then return finish(s,'Stopped. Lock or leadership changed.') end
+local function readyWindow(s,j,now)
     local win=T.Window('RaidWindow')
     if not win.Open() then
-        if j.opened then return finish(s,'Open RaidWindow and try again.') end
-        win.DoOpen()
-        j.opened,j.next=true,now+550
+        if not j.opened then
+            j.opened,j.openBy=true,now+3500
+            win.DoOpen()
+        elseif now>=j.openBy then finish(s,'Open the EQ raid window and try again.') end
         return
+    end
+    if j.form and not j.locked then
+        if not j.lockAt then
+            if T.Raid.Locked()~=false then return finish(s,'Raid lock changed. Check the live groups.') end
+            j.lockAt=now
+            mq.cmd('/notify RaidWindow RAID_LockButton LeftMouseUp')
+            s.raidNote='Waiting for the raid lock...'
+            return
+        end
+        if T.Raid.Locked() then j.locked=true
+        elseif now>=j.lockAt+4500 then finish(s,'Raid lock unconfirmed. Check the raid window.') return
+        else return end
+    end
+    return win
+end
+local function movable(s,j,k,row)
+    if not row or (j.missingRows and j.missingRows[k]) then return false end
+    if s.botMap[k] and s.botMap[k].owned then return true end
+    -- A raid formed from solo can start with its leader also ungrouped.
+    -- Only seat the caller when their own name occurs in the plan.
+    return j.form and row.group==0 and k==T.Me.Name():lower()
+end
+local function assign(s,j,now)
+    if not leader() or (not j.form or j.locked) and not T.Raid.Locked() then
+        return finish(s,'Stopped. Lock or leadership changed.')
     end
     if j.wait then
         local row=s.liveBots.raid[j.wait]
         if row and row.group==j.dest then
             j.changed,j.wait=j.changed+1,nil
-        elseif now-j.sent>3500 then return finish(s,'Move unconfirmed. Check the live raid before retrying.')
+        elseif now-j.sent>4500 then return finish(s,'Move unconfirmed for '..j.member..'. Check the live raid.')
         else return end
     end
+    local occupancy={}
+    for _,row in pairs(s.liveBots.raid) do occupancy[row.group]=(occupancy[row.group] or 0)+1 end
     if j.row then
+        local win=readyWindow(s,j,now)
+        if not win then return end
+        local k=j.member:lower()
+        local row=s.liveBots.raid[k]
+        if not movable(s,j,k,row) or row.group~=j.source
+            or (occupancy[j.dest] or 0)>=6 then
+            j.row=nil
+            return
+        end
         local list=win.Child(j.list)
         local actual=findRow(list,j.member)
-        if actual~=j.row or tonumber(list.SelectedIndex())~=actual then return finish(s,'Selection changed. Move cancelled.') end
+        local selected=tonumber(list.SelectedIndex())
+        if actual==j.row and (selected or 0)==0 and now<j.selectBy then return end
+        if actual~=j.row or selected~=actual then return finish(s,'Selection changed. Move cancelled.') end
         mq.cmdf('/notify RaidWindow RAID_Group%dButton LeftMouseUp',j.dest)
-        j.wait,j.sent,j.next,j.row=j.member:lower(),now,now+450,nil
+        j.wait,j.sent,j.next,j.row=k,now,now+200,nil
         return
     end
     -- Recalculate after every move. Never evict a player or disband a group.
-    local occupancy={}
-    for _,row in pairs(s.liveBots.raid) do occupancy[row.group]=(occupancy[row.group] or 0)+1 end
     local blocked=0
     for i=1,72 do
         local name=j.slots[i]
         local k=name and name:lower()
         local row=k and s.liveBots.raid[k]
         local dest=math.ceil(i/6)
-        if row and row.group~=dest and s.botMap[k] and s.botMap[k].owned then
+        if row and row.group~=dest and movable(s,j,k,row) then
             if (occupancy[dest] or 0)<6 then
+                local win=readyWindow(s,j,now)
+                if not win then return end
                 j.list=row.group==0 and 'RAID_NotInGroupPlayerList' or 'RAID_PlayerList'
                 j.row=findRow(win.Child(j.list),name)
-                if not j.row then return finish(s,'Missing raid row for '..name) end
+                if not j.row then
+                    if j.waitingFor~=k then j.waitingFor,j.rowBy=k,now+4500 end
+                    if now>=j.rowBy then
+                        if not j.form then return finish(s,'Missing raid row for '..name) end
+                        j.missingRows=j.missingRows or {}
+                        j.missingRows[k]=true
+                        j.skips=j.skips+1
+                        s.addLog('warn','Missing raid row for '..name..'. Skipping this member.')
+                        return
+                    end
+                    s.raidNote='Waiting for '..name..' in the raid window...'
+                    return
+                end
+                j.waitingFor,j.source,j.selectBy=nil,row.group,now+1500
                 j.dest,j.member,j.next=dest,name,now+180
                 mq.cmdf('/notify RaidWindow %s ListSelect %d',j.list,j.row)
-                s.raidNote='Moving '..name..' to group '..dest
+                s.raidNote=('Moving %s to group %d. %d confirmed.'):format(name,dest,j.changed)
                 return
             else blocked=blocked+1 end
         end
     end
-    finish(s,('Applied %d moves. %d blocked by full groups.'):format(j.changed,blocked))
+    local summary=('Applied %d moves. %d blocked by full groups.'):format(j.changed,blocked)
+    if j.form then summary=('Raid setup. %d invites, %d unavailable. '):format(j.invites,j.skips)..summary end
+    finish(s,summary)
 end
 local function tick(s,cfg,now)
+    if s.raidJob and s.raidJob.result then return release(s,cfg,s.raidJob,now) end
     if s.botBuffJob then return end
     if s.raidZone~=s.zoneKey then
-        s.raidJob,s.raidRequest,s.raidZone,s.afterRaid=nil,nil,s.zoneKey,nil
+        if s.raidJob and s.raidJob.lockAt then s.raidNote='Zone changed. Check the raid lock.' end
+        if s.raidZone then s.raidRequest=nil end
+        s.raidJob,s.raidZone,s.afterRaid=nil,s.zoneKey,nil
         s.nextRaid,s.nextRefill=0,now+3000
     end
     local auto
@@ -330,7 +443,8 @@ function M.tick(s,cfg)
     local ok,err=pcall(tick,s,cfg,now)
     if not ok then
         Gear.cancel(s)
-        finish(s,'Raid tools unavailable. '..tostring(err))
+        if s.raidJob and s.raidJob.result then complete(s,'Check the raid lock. '..tostring(err))
+        else finish(s,'Raid tools unavailable. '..tostring(err)) end
         s.raidRetry=now+2500
     end
 end
