@@ -170,9 +170,15 @@ function M.bar(s,cfg)
         end
         orders(s,cfg,492,true)
         local x,y=D.canvas()
-        D.text(x,y+8,notify(s) or (#cfg.botKeys.pins==0 and '+ Key adds a spell or disc. Right-click Guard or Hold to clear.'
-            or 'Top row uses the selector. Edit opens your saved buttons.'),D.muted,12,492)
-        D.finish(x,y,492,16)
+        local label=Keys.setupLabel(s)
+        local clicked,over=D.hit('bar_setup',x+378,y,114,23,Keys.setupTip(cfg))
+        if clicked then Keys.setup(s,cfg) end
+        D.box(x+378,y,114,23,over and D.hover or D.panel,4)
+        D.icon('shield',x+392,y+11,14,D.green)
+        D.text(x+404,y+11,label,D.ink,13,84,'center')
+        D.text(x,y+11,notify(s) or (#cfg.botKeys.pins==0 and '+ Key adds a spell or disc. Right-click Guard or Hold to clear.'
+            or 'Top row uses the selector. Edit opens your saved buttons.'),D.muted,12,372)
+        D.finish(x,y,492,23)
     end
     I.End()
     I.PopStyleVar(2)
@@ -299,7 +305,7 @@ local function hotkeys(s,cfg)
             end
             h.levels[k]=on and h.values[k] or nil
         end
-        I.TextWrapped('Set the maximum target HP for each heal. Unchecked types stay unchanged. Clear your self-target before sending.')
+        I.TextWrapped('Set when these bots receive heals. Unchecked types stay unchanged. Clear your self-target before sending. All-bot presets are available in Orders for Healer setup.')
     elseif h.kind=='sequence' then
         sequenceEditor(s,cfg,h)
     else
@@ -367,6 +373,27 @@ local function savedKey(s,p,i)
         save(s)
     end
 end
+local function healerSetup(s,cfg)
+    local keys=cfg.botKeys
+    local preset=Keys.setupPreset(keys)
+    if I.Button(Keys.setupLabel(s)) then Keys.setup(s,cfg) end
+    if I.IsItemHovered() then I.SetTooltip('%s',Keys.setupTip(cfg)) end
+    I.SameLine()
+    I.Text('Finish with')
+    I.SameLine()
+    I.SetNextItemWidth(196)
+    if I.BeginCombo('##setup_preset',preset and preset.label or 'Skip thresholds') then
+        if chosen('Skip thresholds',not preset) then Keys.choosePreset(keys,nil) save(s) end
+        for i,p in ipairs(keys.pins) do
+            if p.kind=='heals' and p.who and p.who.mode=='all' and chosen(p.label..'##setup_'..i,p==preset) then
+                Keys.choosePreset(keys,p) save(s)
+            end
+        end
+        I.EndCombo()
+    end
+    if preset then I.SameLine() I.TextDisabled('All spawned bots') end
+    I.TextWrapped('Between fights, put CLR, DRU and SHM on Assist, stop their melee and enable single-target slows for SHM and ENC. Shaman heals take priority.')
+end
 local function commandPage(s,cfg)
     local keys=cfg.botKeys
     I.Text('Send orders to')
@@ -390,6 +417,7 @@ local function commandPage(s,cfg)
         I.TextDisabled('Step %d of %d',running.sent,running.total)
     end
     I.TextWrapped('Manual buttons work even when automatic bot orders are off. The top row uses the recipient above. Saved buttons use their own settings.')
+    healerSetup(s,cfg)
     I.SeparatorText('Saved hotkeys')
     if #keys.pins==0 then
         I.TextWrapped('Open Spells and search for Cleaving Rage. Pick Berserker and add it to the bar. You can close the main window while the compact bar stays open.')

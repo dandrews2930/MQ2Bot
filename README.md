@@ -1,6 +1,8 @@
-# MQ2Bot 2.5.4
+# MQ2Bot 2.5.5
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**New in 2.5.5** · Click **Healer setup** between fights on the HUD, compact Orders bar or **Bots → Orders**. It puts clerics, druids and shamans on Assist, stops their melee and enables single-target slows for shamans and enchanters. Choose a saved all-bot heal preset to send last. [How setup works](mq2bot/README.md#healer-setup)
 
 **Fixed in 2.5.4** · If EQ shows **Unlock** while MQ2Bot reports an unconfirmed lock, leave the raid window open and click **Form raid** again. MQ2Bot places the existing members using the displayed plan and keeps your lock.
 

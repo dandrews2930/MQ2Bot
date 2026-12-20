@@ -326,6 +326,7 @@ function M.saveButton(keys,draft,slot)
     if p.kind=='heals' then
         local w=draft.who
         p.who={mode=w.mode,class=w.class,name=w.name}
+        if slot and w.mode=='all' then p.forSetup=pins[slot].forSetup end
         p.levels={}
         for _,h in ipairs(M.heals) do p.levels[h.key]=draft.levels[h.key] end
     elseif p.kind=='sequence' then
@@ -337,9 +338,10 @@ function M.saveButton(keys,draft,slot)
     keys.open=true
     return slot,'Saved '..p.label..' on button '..slot..'.'
 end
-local function notice(state,msg)
+local function notice(state,msg,setup)
     state.keyStatus=msg
     state.keyUntil=mq.gettime()+4000
+    state.setupNotice=setup
 end
 function M.cancel(state)
     local job=state.keyJob
@@ -352,6 +354,80 @@ end
 local function selfTarget()
     local id=tonumber(T.Target.ID()) or 0
     return id>0 and id==tonumber(T.Me.ID())
+end
+
+-- Heal thresholds belong to the recipient. Only reuse an all-bot preset,
+-- never a custom command or a key that only targets a particular healer.
+function M.setupPreset(keys)
+    local found
+    for _,p in ipairs(keys.pins) do
+        if p.kind=='heals' and type(p.who)=='table' and p.who.mode=='all' then
+            if keys.manualPreset then
+                if p.forSetup then return p end
+            elseif found then return nil
+            else found=p end
+        end
+    end
+    return found
+end
+function M.choosePreset(keys,pin)
+    keys.manualPreset=true
+    for _,p in ipairs(keys.pins) do p.forSetup=p==pin or nil end
+end
+function M.setupLabel(s)
+    return s.keyJob and s.keyJob.setup and 'Stop setup' or 'Healer setup'
+end
+function M.setupTip(cfg)
+    local p=M.setupPreset(cfg.botKeys)
+    return 'Between fights, set spawned CLR, DRU and SHM to Assist and stop melee.\n'
+        ..'Enable single-target slows for SHM and ENC. Shaman heals come first.\n'
+        ..(p and ('Finish with '..(p.label or 'heal preset')..' for all spawned bots.') or 'Skip heal thresholds.')
+        ..' Choose a preset in Bots > Orders.'
+end
+function M.setupStatus(s)
+    if s.setupNotice and s.keyStatus and mq.gettime()<s.keyUntil then return s.keyStatus end
+end
+function M.setup(s,cfg)
+    local j=s.keyJob
+    if j and j.setup then
+        s.keyJob=nil
+        notice(s,('Setup stopped after %d/%d orders.'):format(j.sent,j.total),true)
+        return
+    end
+    if j then notice(s,'Finish the current bot order first.',true) return end
+    local lines={}
+    -- A stance change loads that stance's settings. Apply overrides afterwards.
+    for _,class in ipairs({2,6,10}) do lines[#lines+1]='stance 6 byclass '..class end
+    for _,class in ipairs({2,6,10}) do lines[#lines+1]='botstopmeleelevel sync byclass '..class end
+    -- Assist can hold slows. Release only single-target slows and keep the
+    -- shaman behind the default heal and cure priorities (2 through 11).
+    for _,class in ipairs({14,10}) do
+        local scope=' byclass '..class
+        lines[#lines+1]='spellholds slows 0'..scope
+        lines[#lines+1]='spellengagedpriority slows '..(class==14 and 2 or 12)..scope
+        lines[#lines+1]='spellmaxthresholds slows 100'..scope
+    end
+    local p=M.setupPreset(cfg.botKeys)
+    if p then
+        local orders=M.preview(p)
+        if not orders then notice(s,'Check your heal preset in Bots > Orders.',true) return end
+        for _,cmd in ipairs(orders) do lines[#lines+1]=cmd end
+    end
+    local now=mq.gettime()
+    s.keyJob={setup=true,zone=s.zoneKey,profile=cfg.profile,lines=lines,total=#lines,
+        sent=0,gap=300,at=now,expires=now+1800}
+    notice(s,'Checking healer setup...',true)
+end
+local function setupBlocked(s,cfg,now)
+    if s.paused or s.deathEvent or s.death or s.recovering then return 'Paused or recovering.' end
+    if s.farm and s.farm.phase~='wait' and s.farm.phase~='find' then return 'Boss Farm is busy.' end
+    if s.raidJob or s.raidRequest or s.groupJob or s.groupAction or s.botBuffJob or s.botAutoJob
+        or s.botBurn or s.transfer or s.lootBusy or s.gear.job or s.gear.request or s.buffWork or s.autoMem
+        or s.reloadAfterOrders or require('update').busy then return 'Finish other bot work first.' end
+    local last=cfg.monitor.dps and s.meter and s.meter.zone==s.zoneKey and s.meter.last
+    if T.Me.Combat() or T.Me.CombatState()=='COMBAT' or (last and now-last<1500)
+        or (tonumber(T.SpawnCount('npc xtarhater')()) or 0)>0 then return 'Wait for combat to end.' end
+    if selfTarget() then return 'Clear your self-target.' end
 end
 function M.request(state,cfg,action,who)
     if state.botBuffJob then notice(state,'Restoring your target after a bot buff.') return false end
@@ -390,11 +466,21 @@ function M.request(state,cfg,action,who)
 end
 local function send(state,cfg,now)
     local job=state.keyJob
-    if not job or now<job.at then return end
+    if not job or (not job.setup and now<job.at) then return end
     if not job.zone or job.zone~=state.zoneKey or now>job.expires or not job.profile
         or job.profile~=cfg.profile or Config.identity()~=cfg.profile or T.Me.Dead() or T.Me.Hovering()
         or (tostring(T.Zone.ID())..'/'..tostring(T.Me.Instance()))~=job.zone then
-        state.keyJob=nil notice(state,'Command cancelled. Character or zone changed.') return
+        state.keyJob=nil notice(state,'Command cancelled. Character or zone changed.',job.setup) return
+    end
+    -- Abort even between steps if combat starts. Never restart automatically.
+    if job.setup then
+        local reason=setupBlocked(state,cfg,now)
+        if reason then
+            state.keyJob=nil
+            notice(state,('%d/%d sent. %s'):format(job.sent,job.total,reason),true)
+            return
+        end
+        if now<job.at then return end
     end
     if (job.action=='attack' or job.entries or job.custom) and (tonumber(T.Target.ID()) or 0)~=job.target then
         state.keyJob=nil notice(state,'Target changed. Click again.') return
@@ -447,10 +533,18 @@ local function send(state,cfg,now)
         job.pin=nil -- one clock even for a multi-line heal preset
     end
     job.sent=job.sent+1
-    notice(state,job.sequence and ('Sent step %d of %d: ^%s'):format(job.sent,job.total,cmd) or 'Sent ^'..cmd)
+    if job.setup then
+        local class=M.short[tonumber(cmd:match('byclass (%d+)$'))]
+        local step=cmd:match('^stance ') and 'Assist' or cmd:match('^botstop') and 'Stop melee' or 'Slows'
+        local text=class and (class..' '..step) or 'Heal thresholds'
+        notice(state,('Setup %d/%d sent. %s'):format(job.sent,job.total,
+            #job.lines==0 and 'Check EQ chat.' or text),true)
+    else
+        notice(state,job.sequence and ('Sent step %d of %d: ^%s'):format(job.sent,job.total,cmd) or 'Sent ^'..cmd)
+    end
     if #job.lines==0 then state.keyJob=nil
     else
-        job.at=now+job.gap
+        job.at=now+(job.setup and cmd:match('^stance ') and 1000 or job.gap)
         job.expires=job.at+1800
     end
 end
@@ -472,6 +566,7 @@ function M.reset(state)
     if catalog and not catalog.ready then catalog=nil end
     AA.reset()
     state.keyJob,state.botSearch,state.keyStatus=nil,nil,nil
+    state.setupNotice=nil
     state.keyTimers=setmetatable({},{__mode='k'})
     state.botAutoJob,state.botAutoSeen,state.botAutoSeenZone=nil,nil,nil
     state.botAutoStatus,state.activeDiscs='Off',{}
@@ -576,7 +671,10 @@ local function scan(state)
 end
 function M.tick(state,cfg)
     local ok,err=pcall(send,state,cfg,mq.gettime())
-    if not ok then state.keyJob=nil notice(state,'Command unavailable. '..tostring(err)) end
+    if not ok then
+        notice(state,'Command unavailable. '..tostring(err),state.keyJob and state.keyJob.setup)
+        state.keyJob=nil
+    end
     if state.botBuffJob then
         Buffs.tick(state,cfg,mq.gettime(),M)
         return

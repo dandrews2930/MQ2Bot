@@ -189,6 +189,9 @@ local function tick(state, cfg)
     -- or Boss Farm tries to acquire, clear or attack a target.
     local orders=state.botAutoJob or state.botBurn
     if state.botBuffJob or (orders and orders.ownsTarget) then return end
+    -- Keys.tick checks fresh aggro before every controller tick and cancels
+    -- setup on combat. Don't start a pull or pause a waiting farm mid-setup.
+    if state.keyJob and state.keyJob.setup then return end
     -- Let manual raid setup finish before acquiring a new NPC. Fresh aggro
     -- interrupts the job in Raid.tick and always takes priority.
     if state.raidJob and state.raidJob.form and state.addCount==0 and not me.Combat()

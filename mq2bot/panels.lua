@@ -11,6 +11,7 @@ local Areas = require('areas')
 local Emergency = require('emergency')
 local Rotation = require('rotation')
 local Builder = require('rotation_builder')
+local Keys = require('bot_keys')
 local P = {}
 local input
 function P.reset()
@@ -741,7 +742,7 @@ function P.hud(state,cfg)
         local line=state.pauseReason or (state.lootBusy and state.modules.loot.status)
             or (state.buffWork and state.modules.buffs.status) or (state.groupJob and state.groupStatus)
             or state.modules.combat.status
-        I.TextDisabled('%s',line:sub(1,40))
+        I.TextDisabled('%s',Keys.setupStatus(state) or line:sub(1,40))
         if I.SmallButton('Main') then state.uiOpen=not state.uiOpen end
         I.SameLine()
         if state.engaged then
@@ -749,6 +750,9 @@ function P.hud(state,cfg)
             I.SameLine()
             if I.SmallButton('Stop') then state.uiCommand='stop' end
         elseif I.SmallButton('Start') then state.uiCommand='start' end
+        I.SameLine()
+        if I.SmallButton(Keys.setupLabel(state)) then Keys.setup(state,cfg) end
+        if I.IsItemHovered and I.SetTooltip and I.IsItemHovered() then I.SetTooltip('%s',Keys.setupTip(cfg)) end
     end
     I.End()
     cfg.ui.hud=open

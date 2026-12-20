@@ -4,6 +4,7 @@ local mq=require('mq')
 local T=mq.TLO
 local D=require('moon_skin')
 local Keep=require('moon_keep')
+local Keys=require('bot_keys')
 local Rules=require('loot_rules')
 local Rotation=require('rotation')
 local Camp=require('camp')
@@ -362,13 +363,20 @@ function M.hud(state,cfg,button)
     local info=state.pauseReason or state.hold or (state.lootBusy and state.modules.loot.status)
         or (state.buffWork and state.modules.buffs.status) or (state.groupJob and state.groupStatus)
         or (M.alt(cfg) and state.modules.loot.status) or state.modules.combat.status
-    D.text(x+14,y+108,info,D.muted,13,w-28)
+    local setup=Keys.setupStatus(state)
+    D.text(x+14,y+108,setup or info,setup and D.gold or D.muted,13,w-28)
     D.text(x+14,y+129,('%d kills   %d loot   %d deaths   %d adds   %s free'):format(s.kills,s.loots,s.deaths,state.addCount,tostring(p.free or '-')),D.ink,13,w-28)
     D.text(x+14,y+146,('XP %+.2f%%    AA %+.2f    %+.2f pp'):format(s.xp,s.aa,s.cash/1000),D.muted,12,w-28)
-    if button('Main','Overview',x+13,y+160,85) then state.uiOpen=not state.uiOpen end
+    if button('Main','Overview',x+8,y+160,65) then state.uiOpen=not state.uiOpen end
     local action=state.engaged and (state.paused and 'Resume' or 'Pause') or 'Start'
-    if button(action,action,x+106,y+160,103,true) then state.uiCommand=state.engaged and 'pause' or 'start' end
-    if state.engaged and button('Stop','Stop',x+217,y+160,94) then state.uiCommand='stop' end
+    if button(action,action,x+77,y+160,state.engaged and 81 or 149,true) then state.uiCommand=state.engaged and 'pause' or 'start' end
+    if state.engaged and button('Stop','Stop',x+162,y+160,64) then state.uiCommand='stop' end
+    local label=Keys.setupLabel(state)
+    local click,over=D.hit('hud_setup',x+230,y+160,88,30,Keys.setupTip(cfg))
+    if click then Keys.setup(state,cfg) end
+    D.box(x+230,y+160,88,30,over and D.hover or D.panel,5)
+    D.border(x+230,y+160,88,30,over and D.green or D.line,5)
+    D.text(x+230,y+175,label,D.green,13,88,'center')
     D.finish(x,y,w,196)
 end
 return M

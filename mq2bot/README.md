@@ -1,4 +1,4 @@
-# MQ2Bot 2.5.4
+# MQ2Bot 2.5.5
 
 MQ2Bot is a MacroQuest Lua script for EQEmu. It can restore a bot group, maintain your buffs, hunt selected NPCs around a camp and loot nearby corpses. Looting requires the classic LootWnd. The Advanced Loot window is unsupported.
 
@@ -338,6 +338,18 @@ Spells, disciplines and custom `^cast spellid` buttons use the client's base rec
 - **Retry or clear.** You can retry the same button without extending its cooldown. If you click a different timed discipline for the same bots too early, the order is withheld and its timer stays untouched. Right-click the original button to clear its timer and discipline wait if the server rejected it.
 - **Adjust a timer.** Open **Bots → Orders → Saved hotkeys** and click **Timer** next to a button. Enter seconds and click **Save timer**. Zero disables the timer. **Use automatic** restores the client recast. You can also set a timer for a heal preset or another custom command that has no automatic recast.
 - **Switch pages or zones.** The timer stays with its saved button, including when you reorder the list. Each button tracks its own recipients. Reloading MQ2Bot or switching profiles clears active countdowns and keeps saved timer settings.
+
+### Healer setup
+
+After spawning your bots, clear your self-target and click **Healer setup** on the HUD, compact Orders bar or **Bots → Orders** between fights. The button uses fixed classes regardless of the Orders selector. It works with hunting idle. Use it after any raid-wide stance or melee changes.
+
+1. Spawned clerics, druids and shamans switch to **Assist** (6). EQEmu loads each bot's settings for that stance. Setup then syncs the stop-melee level to each healer's own level. A stop level of 255 lets a level 70 healer melee.
+2. Shamans and enchanters get single-target slows enabled with a maximum target HP of 100%. Enchanters use engaged priority 2. Shamans use 12, after EQEmu's default heal and cure priorities. Setup leaves the enchanter stance alone and sends no area slow orders.
+3. **Bots → Orders → Finish with** lets you pick an all-bot [heal preset](#heal-presets-and-custom-commands) or **Skip thresholds**. With exactly one eligible preset, setup uses it automatically until you choose otherwise. With several, select one first. This applies the saved percentages to all spawned bots as recipients of heals. Your own character's thresholds stay unchanged.
+
+Allow about six seconds. Click **Stop setup** to cancel the remaining orders. Combat, death, zoning and targeting yourself also interrupt setup. Orders already sent can still take effect. Click again between fights to run the full setup. The counter tracks sent orders. Check EQ chat for server responses. The server controls spell selection, mana, range, resists and immunities.
+
+For a quick check, use `/say ^stance current byclass 2` for clerics or `/say ^spellholds slows current byclass 10` for shamans. Replace 10 with 14 for enchanters. A disabled slow **hold** means the bot is allowed to cast slows. See EQEmu's [stance and melee commands](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_bot.cpp), [spell holds](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_spell_holds.cpp) and [cast priorities](https://github.com/EQEmu/EQEmu/blob/master/zone/bot_commands/bot_spell_engaged_priority.cpp).
 
 ### Heal presets and custom commands
 

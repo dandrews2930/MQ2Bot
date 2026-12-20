@@ -455,7 +455,7 @@ local function tick(s,cfg,now)
         local mode=s.raidRequest
         s.raidRequest=nil
         begin(s,cfg,mode,cfg.raid.slots,false,now)
-    elseif not s.raidJob and auto and not gear then
+    elseif not s.raidJob and auto and not gear and not (s.keyJob and s.keyJob.setup) then
         s.nextRefill=now+4000
         if s.liveBots.count>0 and leader() and quiet(s) then
             begin(s,cfg,'fill',auto,true,now)
