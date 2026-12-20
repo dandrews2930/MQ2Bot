@@ -47,6 +47,36 @@ local function leader()
     local name=T.Me.Name()
     return name and T.Raid.Leader.Name()==name
 end
+-- On some EQEmu clients Raid.Locked stays false even though the raid
+-- window already replaced Lock with Unlock. Both controls occupy one slot.
+local function windowLock(win)
+    if not win or not win.Open or not win.Open() or not win.Child then return end
+    local lock=win.Child('RAID_LockButton')
+    local unlock=win.Child('RAID_UnlockButton')
+    local canLock=lock and lock.Open and lock.Open()
+    local canUnlock=unlock and unlock.Open and unlock.Open()
+    if canLock==true and canUnlock~=true then return false end
+    if canUnlock==true and canLock~=true then return true end
+    if canLock and canUnlock and lock.Enabled and unlock.Enabled then
+        local a,b=lock.Enabled(),unlock.Enabled()
+        if a==true and b==false then return false end
+        if b==true and a==false then return true end
+    end
+end
+local function raidLocked(j,win)
+    local visible=windowLock(win or T.Window('RaidWindow'))
+    if visible~=nil then return visible end
+    if j and j.lockNotice~=nil then return j.lockNotice end
+    return T.Raid.Locked()
+end
+-- Only accept the EQ system message for the current lock operation. A
+-- previous raid's chat must never authorize moves in a new raid.
+function M.lockNotice(s,locked)
+    local j=s.raidJob
+    if j and j.lockAt and s.zoneKey==j.zone and j.profile==Config.identity() and leader() then
+        j.lockNotice=locked
+    end
+end
 -- Only Form raid takes a temporary lock. Keep the job alive through the
 -- server's unlock acknowledgement, including cancellation during a lock.
 local function finish(s,message)
@@ -69,7 +99,7 @@ local function release(s,cfg,j,now)
     end
     local win=T.Window('RaidWindow')
     if j.lockAt then
-        local locked=T.Raid.Locked()
+        local locked=raidLocked(j,win)
         if locked==false and (j.locked or now>=j.lockAt+4500) then
             j.lockAt=nil
         else
@@ -80,6 +110,8 @@ local function release(s,cfg,j,now)
                     if not j.reopen then j.reopen=true win.DoOpen() end
                     return
                 end
+                -- Keep a confirmed lock until the window or the matching
+                -- unlock message changes it, even if Raid.Locked is stale.
                 j.locked,j.unlockAt=true,now
                 mq.cmd('/notify RaidWindow RAID_UnlockButton LeftMouseUp')
                 s.raidNote='Restoring unlocked raid...'
@@ -137,7 +169,7 @@ local function observe(s,cfg,now)
     pending=s.afterRaid
     if pending then
         if now<pending.due then return end
-        if pending.unlock and (T.Raid.Locked() or not leader() or (tonumber(T.Raid.Members()) or 0)>=72) then return end
+        if pending.unlock and (raidLocked() or not leader() or (tonumber(T.Raid.Members()) or 0)>=72) then return end
         return layout
     end
     -- Periodic checks are still limited to a running controller.
@@ -148,15 +180,19 @@ local function begin(s,cfg,mode,slots,auto,now)
     if form then mode='fill' end
     if not next(slots) then return finish(s,'Load or capture a layout first.') end
     if not auto and not quiet(s) then return finish(s,'Try again out of combat with a free cursor.') end
-    if mode=='apply' and (not leader() or not T.Raid.Locked()) then
+    local locked=s.liveBots.count>0 and raidLocked()
+    -- Resume placement after a previous setup locked an already invited raid.
+    -- No lockAt means this job must never unlock it.
+    if form and locked then mode='apply' end
+    if mode=='apply' and (not leader() or not locked) then
         return finish(s,'The raid leader must lock the raid before applying groups.')
     end
-    if mode=='fill' and s.liveBots.count>0 and (not leader() or (T.Raid.Locked() and not auto)) then
+    if mode=='fill' and s.liveBots.count>0 and (not leader() or (locked and not auto)) then
         return finish(s,'Fill needs the raid leader and an unlocked raid.')
     end
     if mode~='fill' and mode~='apply' then return finish(s,'Unknown raid action.') end
     s.raidJob={slots=Data.copy(slots),auto=auto,mode=mode,form=form,profile=cfg.profile,zone=s.zoneKey,next=now,i=1,changed=0,skips=0,
-        pending={},seen={},untilMs=now+300000,spawns=0,deferred=0,
+        pending={},seen={},untilMs=now+300000,spawns=0,deferred=0,locked=mode=='apply',invites=0,
         plan=auto and slots or nil,retry=auto and s.afterRaid and s.afterRaid.retry}
     if mode=='fill' then s.afterRaid=nil end
     s.raidNote=mode=='fill' and 'Checking missing bots' or 'Checking assignments'
@@ -172,7 +208,7 @@ end
 -- Keep a small window of names in flight. A slow spawn must not block the
 -- next bot, but wait for raid confirmation before sending another invite.
 local function fill(s,j,now)
-    local locked=T.Raid.Locked()
+    local locked=raidLocked()
     -- The first invitation can create a raid before its leader is visible.
     if j.form and s.liveBots.count>0 and not T.Raid.Leader.Name() then
         j.leaderBy=j.leaderBy or now+4000
@@ -275,14 +311,21 @@ local function readyWindow(s,j,now)
     end
     if j.form and not j.locked then
         if not j.lockAt then
-            if T.Raid.Locked()~=false then return finish(s,'Raid lock changed. Check the live groups.') end
+            local locked=raidLocked(j,win)
+            if locked then
+                -- The window was closed when setup began. It now shows an
+                -- existing lock that the client flag did not report.
+                j.locked=true
+                return win
+            end
+            if locked~=false then return finish(s,'Cannot read the raid lock. Check the EQ raid window.') end
             j.lockAt=now
             mq.cmd('/notify RaidWindow RAID_LockButton LeftMouseUp')
             s.raidNote='Waiting for the raid lock...'
             return
         end
-        if T.Raid.Locked() then j.locked=true
-        elseif now>=j.lockAt+4500 then finish(s,'Raid lock unconfirmed. Check the raid window.') return
+        if raidLocked(j,win) then j.locked=true
+        elseif now>=j.lockAt+4500 then finish(s,'Raid lock unconfirmed. Open the EQ raid window and retry Form raid.') return
         else return end
     end
     return win
@@ -295,7 +338,7 @@ local function movable(s,j,k,row)
     return j.form and row.group==0 and k==T.Me.Name():lower()
 end
 local function assign(s,j,now)
-    if not leader() or (not j.form or j.locked) and not T.Raid.Locked() then
+    if not leader() or (j.locked and not raidLocked(j)) then
         return finish(s,'Stopped. Lock or leadership changed.')
     end
     if j.wait then
@@ -361,7 +404,10 @@ local function assign(s,j,now)
         end
     end
     local summary=('Applied %d moves. %d blocked by full groups.'):format(j.changed,blocked)
-    if j.form then summary=('Raid setup. %d invites, %d unavailable. '):format(j.invites,j.skips)..summary end
+    if j.form then
+        summary=('Raid setup. %d invites, %d unavailable. '):format(j.invites,j.skips)..summary
+        if j.locked and not j.lockAt then summary=summary..' Existing raid lock kept.' end
+    end
     finish(s,summary)
 end
 local function tick(s,cfg,now)

@@ -1,6 +1,8 @@
-# MQ2Bot 2.5.3
+# MQ2Bot 2.5.4
 
 A MacroQuest Lua script for EQEmu with automatic combat rotations, camps, bot groups, buff upkeep, loot rules and a compact HUD.
+
+**Fixed in 2.5.4** · If EQ shows **Unlock** while MQ2Bot reports an unconfirmed lock, leave the raid window open and click **Form raid** again. MQ2Bot places the existing members using the displayed plan and keeps your lock.
 
 **New in 2.5.3** · Under **Bots → Raid → Plan**, select a layout and click **Form raid**. MQ2Bot spawns and invites your bots, temporarily locks the raid to seat them in the planned groups, then unlocks it. Use **Fill only** for just the spawns and invites.
 

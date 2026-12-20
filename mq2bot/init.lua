@@ -217,6 +217,8 @@ mq.event('MQ2BotSight', 'You cannot see your target#*#', Combat.blockedSwing)
 mq.event('MQ2BotSightAlt', "You can't see your target#*#", Combat.blockedSwing)
 mq.event('MQ2BotReach', 'Your target is too far away#*#', Combat.blockedSwing)
 mq.event('MQ2BotLootRange', 'You are too far away to loot that corpse#*#', function() Loot.corpseTooFar(State) end)
+mq.event('MQ2BotRaidLocked', 'The raid leader has locked the raid.#*#', function() Raid.lockNotice(State,true) end)
+mq.event('MQ2BotRaidUnlocked', 'The raid leader has unlocked the raid.', function() Raid.lockNotice(State,false) end)
 
 -- Rendering is registered separately from the controller loop. Do not call
 -- mq.delay or blocking game actions from inside this callback.

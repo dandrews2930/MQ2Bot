@@ -981,7 +981,7 @@ local function raidPage(s,cfg)
         raid.fillDelay=Raid.delay(raid)
         I.SameLine()
         if I.SmallButton('Save speed') then save(s) end
-        I.TextWrapped('Start unlocked. Form raid spawns and invites your bots, then briefly locks the raid to place them and your ungrouped character as shown. Fill only skips grouping. Apply groups needs a locked raid.')
+        I.TextWrapped('Form raid starts unlocked to spawn and invite, then locks briefly for groups. Already locked? Form raid places existing members and keeps your lock. Fill only skips grouping.')
         I.SetNextItemWidth(175)
         ui.add=I.InputTextWithHint('##known_name','Exact bot name',ui.add)
         I.SameLine()
