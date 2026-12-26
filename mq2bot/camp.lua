@@ -1,5 +1,6 @@
 -- Fixed hunting area. Only a deliberate Set Camp action moves the center.
 local mq = require('mq')
+local Cast = require('cast_state')
 local Nav = require('nav')
 local Areas = require('areas')
 local T = mq.TLO
@@ -169,7 +170,7 @@ function M.returnHome(state, cfg, now)
     end
     if trip and trip.error then return trip.error,true end
     if not trip then
-        if T.Me.Casting() or T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
+        if Cast.busy() or T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
                 or (tonumber(T.Cursor.ID()) or 0) > 0 or T.Me.Moving() or Nav.inUse() then
             return 'Waiting to return to camp'
         end

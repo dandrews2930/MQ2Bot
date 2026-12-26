@@ -1,6 +1,7 @@
 -- One explicit route owns movement, combat, loot and handoffs. It never
 -- enables a normal hunt or restores a running trip from disk.
 local mq=require('mq')
+local Cast = require('cast_state')
 local T=mq.TLO
 local Plan=require('boss_plan')
 local Schedule=require('boss_schedule')
@@ -32,7 +33,7 @@ local function peaceful(s)
     return s.addCount==0 and not T.Me.Combat() and T.Me.CombatState()~='COMBAT'
 end
 local function quiet()
-    return not T.Me.Moving() and not T.Me.Casting() and not Nav.inUse() and not windows() and not cursor()
+    return not T.Me.Moving() and not Cast.busy() and not Nav.inUse() and not windows() and not cursor()
 end
 
 local function phase(f,key,note,now)
@@ -286,7 +287,7 @@ local function porter(s,f,now)
     end
     if now-f.since>75000 then return 'Could not reach the porter. Check NPC name and mesh.' end
     if not peaceful(s) or windows() or cursor() then return 'Interrupted at the porter.' end
-    if s.raidJob or T.Me.Casting() then return end
+    if s.raidJob or Cast.busy() then return end
     local u,id=exact(f.plan.porter)
     if not u then Nav.stopMovement('porter') f.note='Waiting for '..f.plan.porter return end
     if f.porter and f.porter~=id then Nav.stopMovement('porter') f.retry=nil end
@@ -353,7 +354,7 @@ local function recoverIdle(s,f,now,here)
     local step=f.phase
     if step=='wait' or step=='distribute' or step=='loot' or f.review or f.request
             or f.pickup or s.transfer or s.gear.job or s.gear.request or s.raidJob
-            or s.maintenance or s.autoMem or s.buffWork or T.Me.Casting()
+            or s.maintenance or s.autoMem or s.buffWork or Cast.busy()
             or not peaceful(s) or windows() or cursor()
             or (T.Me.Moving() and not Nav.isActive('porter')) then
         f.lastProgress=now

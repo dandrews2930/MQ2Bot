@@ -2,6 +2,7 @@
 -- Controller: owns module lifecycle and the safety boundary around module code.
 
 local mq = require('mq')
+local Cast = require('cast_state')
 
 local Combat = require('combat')
 local Nav = require('nav')
@@ -219,7 +220,7 @@ local function tick(state, cfg)
         return
     end
     local quiet = peaceful and not Camp.returning() and not me.Moving()
-        and not me.Casting() and not T.Window('LootWnd').Open() and not T.Window('ConfirmationDialogBox').Open()
+        and not Cast.busy() and not T.Window('LootWnd').Open() and not T.Window('ConfirmationDialogBox').Open()
         and (tonumber(T.Cursor.ID()) or 0) == 0
     state.quiet = quiet and (tonumber(T.Target.ID()) or 0) == 0
     state.maintenance = Groups.tick(state,cfg,now,quiet and T.Target.Type() ~= 'NPC'

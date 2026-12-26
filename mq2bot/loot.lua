@@ -1,5 +1,6 @@
 -- Nonblocking NPC corpse sweeps. Combat interrupts by default.
 local mq = require('mq')
+local Cast = require('cast_state')
 local Nav = require('nav')
 local Camp = require('camp')
 local Areas = require('areas')
@@ -376,7 +377,7 @@ function M.tick(state, cfg)
         return
     end
     run.stuckSince = nil
-    if T.Me.Casting() then
+    if Cast.busy() then
         if cfg.loot.ignoreCombat and liveTarget then state.lootBusy = false end
         status.status = 'Waiting for cast to finish'
         return

@@ -3,6 +3,7 @@
 -- route. MQ2RWarp acts once on the verified current target.
 
 local mq = require('mq')
+local Cast = require('cast_state')
 local T,Areas=mq.TLO,require('areas')
 
 local M = {
@@ -164,7 +165,7 @@ function M.yieldFollow(state,cfg)
     if follow and (not M.following(cfg) or follow.name~=cfg.nav.followName or follow.warp~=cfg.nav.useWarp) then release() end
     if state.addCount>0 or T.Me.Combat() or T.Me.CombatState()=='COMBAT'
             or (cfg.combat.enabled and T.Target.Type()=='NPC') or state.hold or state.maintenance
-            or T.Me.Casting() or T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
+            or Cast.busy() or T.Window('LootWnd').Open() or T.Window('ConfirmationDialogBox').Open()
             or (tonumber(T.Cursor.ID()) or 0)>0 then release() return true end
 end
 

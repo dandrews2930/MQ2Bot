@@ -2,6 +2,7 @@
 -- Movement and bot orders advance on controller ticks so they can be canceled.
 
 local mq = require('mq')
+local Cast = require('cast_state')
 local Nav = require('nav')
 local Camp = require('camp')
 local Targets = require('targets')
@@ -142,7 +143,7 @@ end
 -- across the transition, and verify arrival on subsequent controller ticks.
 local function fallback(state, cfg, target, now, reason)
     local t = mq.TLO
-    if t.Me.Casting() or t.Window('LootWnd').Open() or t.Window('ConfirmationDialogBox').Open()
+    if Cast.busy() or t.Window('LootWnd').Open() or t.Window('ConfirmationDialogBox').Open()
             or (tonumber(t.Cursor.ID()) or 0) > 0 or state.transfer
             or (Nav.inUse() and not Nav.isActive('combat')) then
         return false
@@ -359,7 +360,7 @@ local function engageTarget(state, cfg, target, now)
         if fight.stepUntil then stopApproach() end
         fight.hp, fight.stepUntil, fight.refused = nil, nil, nil
         setAttack(false)
-        if mq.TLO.Me.Casting() then
+        if Cast.busy() then
             state.modules.combat.status = 'Finishing cast'
         else
             approach(state, cfg, target, range, now, blocked)
@@ -378,7 +379,7 @@ local function engageTarget(state, cfg, target, now)
     -- can start melee, rotation, damage timeout or the bot attack order.
     if boss and boss.warpAt and not boss.orders then
         boss.summonAt=boss.summonAt or now+BOSS_LANDING_MS
-        if now<boss.summonAt or mq.TLO.Me.Moving() or mq.TLO.Me.Casting() then
+        if now<boss.summonAt or mq.TLO.Me.Moving() or Cast.busy() then
             state.modules.combat.status='Waiting to summon at '..target.name
             return
         end
